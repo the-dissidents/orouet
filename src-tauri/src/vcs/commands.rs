@@ -6,7 +6,10 @@ use serde_json::Value;
 use tauri::State;
 
 use super::document::VcsDocument;
-use super::model::{ImportDocument, NewCommit, OpenSnapshot, PathSegment, UpdateAttrs, VcsCommit};
+use super::model::{
+    BoundaryCondition, HistoryPage, ImportDocument, NewCommit, OpenSnapshot, PathSegment,
+    UpdateAttrs, VcsCommit, VisiblePage,
+};
 
 /// IPC-side state for the single currently-open document.
 pub struct VcsState {
@@ -126,6 +129,63 @@ pub fn vcs_save_checkpoint(
         .as_ref()
         .ok_or_else(|| "no document is open".to_string())?;
     doc.save_checkpoint(current_commit, &source, &target, &chats)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn vcs_history(
+    state: State<'_, VcsState>,
+    doc_id: &str,
+    before: Option<String>,
+    after: Option<String>,
+    limit: i64,
+) -> Result<HistoryPage, String> {
+    let guard = take_open(&state, doc_id)?;
+    let doc = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    doc.history(before.as_deref(), after.as_deref(), limit)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn vcs_visible_history(
+    state: State<'_, VcsState>,
+    doc_id: &str,
+    condition: BoundaryCondition,
+    before: Option<String>,
+    limit: i64,
+    forced: Vec<String>,
+) -> Result<VisiblePage, String> {
+    let guard = take_open(&state, doc_id)?;
+    let doc = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    doc.visible_history(&condition, before.as_deref(), limit, &forced)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn vcs_get(state: State<'_, VcsState>, doc_id: &str, id: &str) -> Result<VcsCommit, String> {
+    let guard = take_open(&state, doc_id)?;
+    let doc = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    doc.get(id)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn vcs_children(
+    state: State<'_, VcsState>,
+    doc_id: &str,
+    id: &str,
+) -> Result<Vec<String>, String> {
+    let guard = take_open(&state, doc_id)?;
+    let doc = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    doc.children(id)
 }
 
 #[tauri::command(async)]

@@ -4,8 +4,8 @@ import { graphLayout, type GraphLayout } from "$lib/component/graph/Layout";
 import type { Id } from "$lib/Schema";
 import type { Commit } from "$lib/Backend";
 import { FakeVersionControl } from "./fake-version-control";
+import { filteredWindow } from "./filtered-window";
 import { referenceGraphLayout } from "./reference-layout";
-import { GraphLayoutCache } from "$lib/component/graph/Cache";
 
 function mulberry32(seed: number) {
     return () => {
@@ -64,11 +64,19 @@ describe("graphLayout differential", () => {
                 ? ids[Math.floor(rng() * ids.length)]
                 : undefined;
 
-            const context = { versionControl: vc, currentCommitId, currentDiffCommit };
-            const cache = new GraphLayoutCache(context.versionControl);
-            cache.setCondition(condition);
-            const actual = graphLayout(context, cache);
-            const expected = referenceGraphLayout(context, condition);
+            const extra = [currentCommitId];
+            if (currentDiffCommit) extra.push(currentDiffCommit);
+            const window = filteredWindow(vc, condition, extra);
+            const actual = graphLayout({
+                versionControl: window,
+                currentCommitId,
+                currentDiffCommit,
+            });
+            const expected = referenceGraphLayout({
+                versionControl: vc,
+                currentCommitId,
+                currentDiffCommit,
+            }, condition);
 
             expect(simplify(actual), `seed ${seed}`).toEqual(simplify(expected));
         }

@@ -1,4 +1,4 @@
-import { isBoundary, type BoundaryCondition } from "$lib/Boundary";
+import { isBoundary, type BoundaryCondition, type CommitLookup } from "$lib/Boundary";
 import type {
     GraphEdge,
     GraphLayout,
@@ -21,7 +21,7 @@ type Node = PositionedNode & {
  * resulting positions.
  */
 export function referenceGraphLayout(
-    c: GraphLayoutContext,
+    c: GraphLayoutContext & { versionControl: CommitLookup },
     b: BoundaryCondition,
 ): GraphLayout {
     const vc = c.versionControl;
@@ -39,7 +39,7 @@ export function referenceGraphLayout(
         let p = commit.parent;
         while (p !== c.currentDiffCommit && p !== c.currentCommitId) {
             const from = vc.get(p);
-            if (from.type !== 'delta') break;
+            if (!from || from.type !== 'delta') break;
             if (isBoundary(vc, p, 'forward', b)) break;
             skipped.add(p);
             p = from.parent;
@@ -86,7 +86,10 @@ export function referenceGraphLayout(
         });
 
         const topmostY = Math.min(y, ...children.map((x) => x.topmostY));
-        const node: Node = { commit: vc.get<Commit>(id), x: 0, y, maxX: 0, widths, topmostY, deltaX: 0 };
+        const node: Node = {
+            commit: vc.get<Commit>(id)!, x: 0, y, maxX: 0,
+            widths, topmostY, deltaX: 0,
+        };
         nodeMap.set(id, node);
         nodes.push(node);
         y++;

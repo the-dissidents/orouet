@@ -3,6 +3,7 @@ import { Text } from "./TextSchema";
 import { Id, type Cluster, type Doc } from "./Schema";
 import { SerializedChatSession } from "./llm/ChatSchema";
 import type { Transform } from "prosemirror-transform";
+import type { BoundaryCondition } from "./Boundary";
 import { invoke } from "@tauri-apps/api/core";
 import { getPassword, setPassword, deletePassword } from "tauri-plugin-keyring-api";
 
@@ -108,16 +109,38 @@ export const VcsSnapshot = z.object({
     docId: z.string(),
     path: z.optional(z.nullable(z.string())),
     initialCommit: Id<Commit>(),
+    latestCommit: Id<Commit>(),
     currentCommit: Id<Commit>(),
     checkpointCommit: Id<Commit>(),
     nextSeq: z.number(),
+    commitCount: z.number(),
     source: Text,
     target: Text,
     chats: z.array(SerializedChatSession),
-    summaries: z.array(VcsCommit),
 });
 
 export type VcsSnapshot = z.infer<typeof VcsSnapshot>;
+
+export const VcsHistoryPage = z.object({
+    summaries: z.array(VcsCommit),
+    hasMore: z.boolean(),
+});
+
+export type VcsHistoryPage = z.infer<typeof VcsHistoryPage>;
+
+export const VcsVisibleCommit = z.object({
+    commit: VcsCommit,
+    parent: z.nullable(Id<Commit>()),
+});
+
+export type VcsVisibleCommit = z.infer<typeof VcsVisibleCommit>;
+
+export const VcsVisiblePage = z.object({
+    entries: z.array(VcsVisibleCommit),
+    hasMore: z.boolean(),
+});
+
+export type VcsVisiblePage = z.infer<typeof VcsVisiblePage>;
 
 export const VcsPathSegment = z.object({
     id: z.string(),
@@ -191,6 +214,40 @@ export const VcsBackend = {
             },
         });
         return z.decode(VcsSnapshot, data);
+    },
+
+    async get(docId: string, id: string) {
+        const data = await invoke<z.input<typeof VcsCommit>>('vcs_get', {docId, id});
+        return z.decode(VcsCommit, data);
+    },
+
+    async history(
+        docId: string,
+        before: string | null,
+        after: string | null,
+        limit: number,
+    ) {
+        const data = await invoke<z.input<typeof VcsHistoryPage>>('vcs_history', {
+            docId, before, after, limit,
+        });
+        return z.decode(VcsHistoryPage, data);
+    },
+
+    async visibleHistory(
+        docId: string,
+        condition: BoundaryCondition,
+        before: string | null,
+        limit: number,
+        forced: readonly string[],
+    ) {
+        const data = await invoke<z.input<typeof VcsVisiblePage>>('vcs_visible_history', {
+            docId, condition, before, limit, forced,
+        });
+        return z.decode(VcsVisiblePage, data);
+    },
+
+    async children(docId: string, id: string) {
+        return await invoke<string[]>('vcs_children', {docId, id});
     },
 
     async append(docId: string, commit: VcsNewCommit) {

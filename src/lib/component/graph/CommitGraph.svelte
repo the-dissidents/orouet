@@ -10,7 +10,6 @@
   import { formatDateTimeList, formatFullDate } from "$lib/details/DateFormat";
   import type { DocumentContext } from "$lib/DocumentContext.svelte";
   import { graphLayout, type EdgeType, type GraphLayout } from "./Layout";
-  import { GraphLayoutCache } from "./Cache";
   import type { Commit } from "$lib/Backend";
   import { Collapsible, unbindEvents } from "@the_dissidents/svelte-ui";
   import BoundarySelect from "./BoundarySelect.svelte";
@@ -18,7 +17,7 @@
   import { BoundaryCondition } from "$lib/Boundary";
   import type { Id } from "$lib/Schema";
   import { Menu } from "@tauri-apps/api/menu";
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   import { _ } from "svelte-i18n";
 
@@ -31,34 +30,47 @@
   // Prevent the layout graph from being deeply reactive since it's only updated a a whole
   let layout = $state.raw<GraphLayout>({ nodes: [], edges: [] });
 
-  // svelte-ignore state_referenced_locally
-  let layoutCache = new GraphLayoutCache(context.versionControl);
-  $effect(() => {
-    const ctx = context;
-    untrack(() => {
-      layoutCache = new GraphLayoutCache(ctx.versionControl);
-    });
-  });
+  const GRAPH_WINDOW = 2000;
+  const RELAYOUT_DELAY = 150;
 
-  let scheduled = false;
+  let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+
+  // Debounced so graph updates align with the debounced backend writes
+  // instead of re-querying once per keystroke.
   function scheduleRelayout() {
-    if (scheduled) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
-      layoutCache.setCondition(boundaryReactive);
-      layout = graphLayout(context, layoutCache);
+    if (scheduled !== undefined) return;
+    scheduled = setTimeout(() => {
+      scheduled = undefined;
+      void relayout();
+    }, RELAYOUT_DELAY);
+  }
+
+  async function relayout() {
+    const current = ++generation;
+    const condition = boundaryReactive;
+    const extra: Id<Commit>[] = [context.currentCommitId];
+    if (context.currentDiffCommit) extra.push(context.currentDiffCommit);
+    const view = await context.versionControl.windowForGraph(
+      condition, GRAPH_WINDOW, extra);
+    if (current !== generation) return;
+
+    layout = graphLayout({
+      versionControl: view,
+      currentCommitId: context.currentCommitId,
+      currentDiffCommit: context.currentDiffCommit,
     });
   }
 
   const listener = {};
   onMount(() => {
-    context.versionControl.onChanged.bind(listener, (change) => {
-      layoutCache.notify(change);
-      scheduleRelayout();
-    });
+    context.versionControl.onChanged.bind(listener, scheduleRelayout);
     context.onTransform.bind(listener, scheduleRelayout);
-    return () => unbindEvents(listener);
+    scheduleRelayout();
+    return () => {
+      unbindEvents(listener);
+      if (scheduled !== undefined) clearTimeout(scheduled);
+    };
   });
 
   const unsubscribeBoundary = boundary.subscribe((v) => {

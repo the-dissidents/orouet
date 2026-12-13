@@ -1,6 +1,6 @@
 import { id, type Id } from "$lib/Schema";
 import type { Commit, DeltaCommit, RootCommit } from "$lib/Backend";
-import type { ReadonlyVersionControl } from "$lib/VersionControl";
+import type { HistoryWindow } from "$lib/VersionControl";
 import { Debug } from "$lib/details/Util";
 
 export type FakeAttrs = {
@@ -19,13 +19,13 @@ type FakeDelta = {
 };
 
 /**
- * Minimal append-only `ReadonlyVersionControl` for layout tests. Keeping the
- * layout dependent on this interface (rather than `DocumentContext`) means the
- * tests do not need to boot Svelte runes or ProseMirror.
+ * Minimal append-only `HistoryWindow` for layout tests. Keeping the layout
+ * dependent on this interface (rather than `DocumentContext`) means the tests
+ * do not need to boot Svelte runes or ProseMirror.
  */
-export class FakeVersionControl implements ReadonlyVersionControl {
-    readonly onChanged = undefined as any;
+export class FakeVersionControl implements HistoryWindow {
     readonly initialCommit: Id<Commit>;
+    readonly hasOlder = false;
     #sorted: Id<Commit>[];
     #commits = new Map<Id<Commit>, FakeDelta>();
     #forward = new Map<Id<Commit>, Id<Commit>[]>();
@@ -52,6 +52,10 @@ export class FakeVersionControl implements ReadonlyVersionControl {
         const c = this.#commits.get(id);
         Debug.assert(!!c);
         return c as C;
+    }
+
+    visibleParent(id: Id<Commit>): Id<Commit> | undefined {
+        return this.#commits.get(id)?.parent;
     }
 
     forwardLinks(id: Id<Commit>): Id<Commit>[] {

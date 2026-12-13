@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-
-import { graphLayout, type GraphLayout, type GraphLayoutContext } from "$lib/component/graph/Layout";
-import type { Id } from "$lib/Schema";
-import type { Commit } from "$lib/Backend";
-import type { ReadonlyVersionControl } from "$lib/VersionControl";
-import { FakeVersionControl, linearChain } from "./fake-version-control";
-import { GraphLayoutCache } from "$lib/component/graph/Cache";
 import type { BoundaryCondition } from "$lib/Boundary";
+import { graphLayout, type GraphLayout } from "$lib/component/graph/Layout";
+import type { Id } from "$lib/Schema";
+import type { Commit, DeltaCommit, RootCommit } from "$lib/Backend";
+import type { HistoryWindow } from "$lib/VersionControl";
+import { FakeVersionControl, linearChain } from "./fake-version-control";
+import { filteredWindow } from "./filtered-window";
 
 function expectSameMembers(a: unknown[], b: unknown[]) {
     expect(a).toHaveLength(b.length);
@@ -19,17 +18,53 @@ const edges = (layout: GraphLayout) => layout.edges.map((edge) => [
     edge.from.commit.id, edge.to.commit.id, edge.type,
 ] as const);
 
-function getLayout(
-    vc: ReadonlyVersionControl,
-    cond: BoundaryCondition = { fileSaved: true },
-    ctx: GraphLayoutContext = {
-        versionControl: vc,
-        currentCommitId: vc.initialCommit,
+function windowOf(vc: FakeVersionControl, visible: Id<Commit>[]): HistoryWindow {
+    const set = new Set(visible);
+    const parent = new Map<Id<Commit>, Id<Commit>>();
+
+    for (const commitId of visible) {
+        if (commitId === vc.initialCommit) continue;
+        const commit = vc.get(commitId);
+        if (commit.type !== 'delta' || !set.has(commit.parent)) continue;
+        parent.set(commitId, commit.parent);
     }
+
+    const sorted = vc.sortedCommits.filter((id) => set.has(id));
+    return {
+        initialCommit: vc.initialCommit,
+        latestCommit: vc.latestCommit,
+        sortedCommits: sorted,
+        hasOlder: true,
+        get<C extends Commit>(commitId: Id<C>) {
+            return set.has(commitId) ? vc.get(commitId) : undefined;
+        },
+        visibleParent(commitId) {
+            return parent.get(commitId);
+        },
+        isDelta(commitId): commitId is Id<DeltaCommit> {
+            return set.has(commitId) && vc.isDelta(commitId);
+        },
+        isRoot(commitId): commitId is Id<RootCommit> {
+            return set.has(commitId) && vc.isRoot(commitId);
+        },
+    };
+}
+
+function getLayout(
+    vc: FakeVersionControl,
+    cond: BoundaryCondition = { fileSaved: true },
+    ctx: { currentCommitId?: Id<Commit>; currentDiffCommit?: Id<Commit> } = {},
 ) {
-    const cache = new GraphLayoutCache(vc);
-    cache.setCondition(cond);
-    return graphLayout(ctx, cache);
+    const currentCommitId = ctx.currentCommitId ?? vc.initialCommit;
+    const extra = [currentCommitId];
+    if (ctx.currentDiffCommit) extra.push(ctx.currentDiffCommit);
+
+    const window = filteredWindow(vc, cond, extra);
+    return graphLayout({
+        versionControl: window,
+        currentCommitId,
+        currentDiffCommit: ctx.currentDiffCommit,
+    });
 }
 
 describe("graphLayout", () => {
@@ -91,7 +126,6 @@ describe("graphLayout", () => {
     it("keeps the current and diff commits visible", () => {
         const vc = linearChain(['c1', 'c2', 'c3']);
         const layout = getLayout(vc, {}, {
-            versionControl: vc,
             currentCommitId: vc.latestCommit,
             currentDiffCommit: id('c2'),
         });
@@ -121,17 +155,35 @@ describe("graphLayout", () => {
         ]);
     });
 
+    it("lays out a truncated window as a forest", () => {
+        const vc = new FakeVersionControl();
+        vc.add('a', vc.initialCommit, { timestamp: 0 });
+        vc.add('b', vc.initialCommit, { timestamp: 1 });
+        vc.add('a2', id('a'), { timestamp: 2 });
+        vc.add('b2', id('b'), { timestamp: 3 });
+
+        const window = windowOf(vc, [id('a2'), id('b2')]);
+        const layout = graphLayout({
+            versionControl: window,
+            currentCommitId: vc.latestCommit,
+        });
+
+        expect(ids(layout)).toEqual(['b2', 'a2']);
+        const byId = new Map(layout.nodes.map((node) => [node.commit.id, node]));
+        expect(byId.get(id('b2'))).toMatchObject({ x: 0, y: 0 });
+        expect(byId.get(id('a2'))).toMatchObject({ x: 1, y: 1 });
+        expect(layout.edges).toEqual([]);
+    });
+
     it("does not overflow the call stack on deep histories", () => {
         const count = 20000;
         const chain = Array.from({ length: count }, (_, i) => `c${i}`);
         const vc = linearChain(chain, () => ({ fileSaved: true }));
 
-        const cache = new GraphLayoutCache(vc);
-        cache.setCondition({ fileSaved: true });
         const layout = graphLayout({
             versionControl: vc,
             currentCommitId: vc.latestCommit,
-        }, cache);
+        });
 
         expect(layout.nodes).toHaveLength(count + 1);
         expect(layout.edges).toHaveLength(count);
@@ -143,12 +195,10 @@ describe("graphLayout", () => {
         const vc = linearChain(chain, () => ({ fileSaved: true }));
 
         const start = performance.now();
-        const cache = new GraphLayoutCache(vc);
-        cache.setCondition({ fileSaved: true });
         const layout = graphLayout({
             versionControl: vc,
             currentCommitId: vc.latestCommit,
-        }, cache);
+        });
         const elapsed = performance.now() - start;
 
         expect(layout.nodes).toHaveLength(count + 1);

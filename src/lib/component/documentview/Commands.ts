@@ -1,4 +1,4 @@
-import { BoundaryCondition, isBoundary } from "$lib/Boundary";
+import type { BoundaryCondition } from "$lib/Boundary";
 import type { DocumentContext } from "$lib/DocumentContext.svelte";
 import { Cluster, id, PaneSchema } from "$lib/Schema";
 import { TextSelection, type Command } from "prosemirror-state";
@@ -83,23 +83,19 @@ const historyBoundary: BoundaryCondition = {
 };
 
 export const undo: (dc: DocumentContext) => Command = (dc) => () => {
-    let id = dc.currentCommitId;
-    do {
-        const c = dc.versionControl.get(id);
-        if (c.type != 'delta') break;
-        id = c.parent;
-    } while (!isBoundary(dc.versionControl, id, 'backward', historyBoundary));
-    void dc.revertTo(id).catch((e) => console.warn('undo failed', e));
+    void (async () => {
+        const id = await dc.versionControl.findBoundary(
+            dc.currentCommitId, 'backward', historyBoundary);
+        if (id) await dc.revertTo(id);
+    })().catch((e) => console.warn('undo failed', e));
     return true;
 };
 
 export const redo: (dc: DocumentContext) => Command = (dc) => () => {
-    let id = dc.currentCommitId;
-    do {
-        const c = dc.versionControl.forwardLinks(id);
-        if (c.length != 1) return false;
-        id = c[0];
-    } while (!isBoundary(dc.versionControl, id, 'forward', historyBoundary));
-    void dc.revertTo(id).catch((e) => console.warn('redo failed', e));
+    void (async () => {
+        const id = await dc.versionControl.findBoundary(
+            dc.currentCommitId, 'forward', historyBoundary);
+        if (id) await dc.revertTo(id);
+    })().catch((e) => console.warn('redo failed', e));
     return true;
 };

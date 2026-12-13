@@ -103,11 +103,84 @@ pub struct OpenSnapshot {
     pub doc_id: String,
     pub path: Option<String>,
     pub initial_commit: String,
+    pub latest_commit: String,
     pub current_commit: String,
     pub checkpoint_commit: String,
     pub next_seq: i64,
+    pub commit_count: i64,
     pub source: Value,
     pub target: Value,
     pub chats: Value,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
     pub summaries: Vec<VcsCommit>,
+    pub has_more: bool,
+}
+
+#[derive(Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundaryCondition {
+    #[serde(default)]
+    pub delay: Option<i64>,
+    #[serde(default)]
+    pub selection_set: Option<bool>,
+    #[serde(default)]
+    pub focused_cluster_change: Option<bool>,
+    #[serde(default)]
+    pub has_label: Option<bool>,
+    #[serde(default)]
+    pub file_saved: Option<bool>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VisibleCommit {
+    pub commit: VcsCommit,
+    /// Nearest older visible ancestor, even when it is outside the returned page.
+    pub parent: Option<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct VisiblePage {
+    pub entries: Vec<VisibleCommit>,
+    pub has_more: bool,
+}
+
+impl VcsCommit {
+    #[must_use]
+    pub fn seq(&self) -> i64 {
+        match self {
+            Self::Root { seq, .. } | Self::Delta { seq, .. } | Self::Merge { seq, .. } => *seq,
+        }
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Root { .. } => "root",
+            Self::Delta { .. } => "delta",
+            Self::Merge { .. } => "merge",
+        }
+    }
+
+    #[must_use]
+    pub fn parent(&self) -> Option<i64> {
+        match self {
+            Self::Delta { parent, .. } => parent.parse().ok(),
+            Self::Root { .. } | Self::Merge { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub fn attrs(&self) -> &CommitAttrs {
+        match self {
+            Self::Root { attrs, .. } | Self::Delta { attrs, .. } | Self::Merge { attrs, .. } => {
+                attrs
+            }
+        }
+    }
 }

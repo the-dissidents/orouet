@@ -1,18 +1,28 @@
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::db::{ensure_schema, insert_document, insert_root, load_summaries};
+use super::db::{
+    ensure_schema, insert_document, insert_root, load_children, load_commit, load_summaries,
+    load_summaries_page,
+};
 use super::document::{append_commit_into, import_document_into};
-use super::model::{CommitAttrs, ImportCommit, ImportDocument, NewCommit, VcsCommit};
+use super::model::{
+    BoundaryCondition, CommitAttrs, ImportCommit, ImportDocument, NewCommit, VcsCommit,
+};
 use super::path::plan_path;
+use super::visible::visible_history;
 
-fn add_delta(conn: &Connection, seq: i64, parent: i64) {
+fn add_delta_at(conn: &Connection, seq: i64, parent: i64, timestamp: i64) {
     conn.execute(
         "INSERT INTO commits (seq, kind, parent_id, timestamp)
-             VALUES (?1, 'delta', ?2, 0)",
-        params![seq, parent],
+             VALUES (?1, 'delta', ?2, ?3)",
+        params![seq, parent, timestamp],
     )
     .unwrap();
+}
+
+fn add_delta(conn: &Connection, seq: i64, parent: i64) {
+    add_delta_at(conn, seq, parent, 0);
 }
 
 #[test]
@@ -56,6 +66,117 @@ fn schema_and_paths() {
 
     assert!(plan_path(&conn, "3", "3").unwrap().is_empty());
     assert!(plan_path(&conn, "missing", "2").is_err());
+}
+
+fn commit_seq(commit: &VcsCommit) -> i64 {
+    match commit {
+        VcsCommit::Root { seq, .. }
+        | VcsCommit::Delta { seq, .. }
+        | VcsCommit::Merge { seq, .. } => *seq,
+    }
+}
+
+#[test]
+fn history_pages_in_both_directions() {
+    let conn = Connection::open_in_memory().unwrap();
+    ensure_schema(&conn).unwrap();
+    insert_root(&conn, 0).unwrap();
+    for seq in 2..=5 {
+        add_delta(&conn, seq, seq - 1);
+    }
+
+    let ids = |page: Vec<VcsCommit>| page.iter().map(commit_seq).collect::<Vec<_>>();
+
+    let (page, has_more) = load_summaries_page(&conn, Some(6), None, 2).unwrap();
+    assert_eq!(ids(page), vec![4, 5]);
+    assert!(has_more);
+
+    let (page, has_more) = load_summaries_page(&conn, Some(4), None, 10).unwrap();
+    assert_eq!(ids(page), vec![1, 2, 3]);
+    assert!(!has_more);
+
+    let (page, has_more) = load_summaries_page(&conn, None, Some(2), 2).unwrap();
+    assert_eq!(ids(page), vec![3, 4]);
+    assert!(has_more);
+}
+
+#[test]
+fn visible_history_filters_fine_grained_commits() {
+    let conn = Connection::open_in_memory().unwrap();
+    ensure_schema(&conn).unwrap();
+    insert_root(&conn, 0).unwrap();
+    for (seq, timestamp) in [(2, 100), (3, 200), (4, 1000), (5, 1100)] {
+        add_delta_at(&conn, seq, seq - 1, timestamp);
+    }
+
+    let condition = BoundaryCondition {
+        delay: Some(500),
+        ..Default::default()
+    };
+    let forced = std::collections::HashSet::new();
+    let page = visible_history(&conn, &condition, &forced, None, 10).unwrap();
+
+    let describe = |page: &super::model::VisiblePage| {
+        page.entries
+            .iter()
+            .map(|e| (e.commit.seq(), e.parent.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        describe(&page),
+        vec![(1, None), (3, Some("1".into())), (5, Some("3".into()))]
+    );
+    assert!(!page.has_more);
+
+    let page = visible_history(&conn, &condition, &forced, None, 2).unwrap();
+    assert_eq!(
+        describe(&page),
+        vec![(3, Some("1".into())), (5, Some("3".into()))]
+    );
+    assert!(page.has_more);
+}
+
+#[test]
+fn visible_history_includes_forced_commits_in_edges() {
+    let conn = Connection::open_in_memory().unwrap();
+    ensure_schema(&conn).unwrap();
+    insert_root(&conn, 0).unwrap();
+    for seq in 2..=5 {
+        add_delta_at(&conn, seq, seq - 1, seq * 100);
+    }
+
+    let condition = BoundaryCondition {
+        delay: Some(500),
+        ..Default::default()
+    };
+    let forced = std::collections::HashSet::from([2]);
+    let page = visible_history(&conn, &condition, &forced, None, 10).unwrap();
+    let entries = page
+        .entries
+        .iter()
+        .map(|e| (e.commit.seq(), e.parent.clone()))
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        entries,
+        vec![(1, None), (2, Some("1".into())), (5, Some("2".into()))]
+    );
+}
+
+#[test]
+fn commit_and_children_lookup() {
+    let conn = Connection::open_in_memory().unwrap();
+    ensure_schema(&conn).unwrap();
+    insert_root(&conn, 0).unwrap();
+    add_delta(&conn, 2, 1);
+    add_delta(&conn, 3, 1);
+
+    assert!(matches!(
+        load_commit(&conn, 1).unwrap(),
+        Some(VcsCommit::Root { seq: 1, .. })
+    ));
+    assert!(load_commit(&conn, 99).unwrap().is_none());
+    assert_eq!(load_children(&conn, 1).unwrap(), vec!["2", "3"]);
 }
 
 #[test]

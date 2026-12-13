@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::model::{CommitAttrs, VcsCommit};
@@ -119,12 +119,67 @@ fn commit_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<VcsCommit> {
     }
 }
 
+const SUMMARY_COLUMNS: &str = "SELECT seq, kind, parent_id, timestamp, label, current_cluster,
+            file_saved, selection_set
+     FROM commits";
+
+/// Load a contiguous page. `after` is exclusive and selects forward pages;
+/// `before` is exclusive and selects backward pages. Results are ascending.
+pub(super) fn load_summaries_page(
+    conn: &Connection,
+    before: Option<i64>,
+    after: Option<i64>,
+    limit: i64,
+) -> rusqlite::Result<(Vec<VcsCommit>, bool)> {
+    let limit = limit.max(1);
+    let mut summaries = if let Some(after) = after {
+        let mut stmt = conn.prepare(&format!(
+            "{SUMMARY_COLUMNS} WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![after, limit + 1], commit_from_row)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    } else {
+        let mut stmt = conn.prepare(&format!(
+            "{SUMMARY_COLUMNS} WHERE (?1 IS NULL OR seq < ?1) ORDER BY seq DESC LIMIT ?2"
+        ))?;
+        let mut rows = stmt
+            .query_map(params![before, limit + 1], commit_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.reverse();
+        rows
+    };
+
+    let has_more = summaries.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    if has_more {
+        // For forward pages the extra row is at the end; for backward pages
+        // it was reversed to the front.
+        if after.is_some() {
+            summaries.pop();
+        } else {
+            summaries.remove(0);
+        }
+    }
+    Ok((summaries, has_more))
+}
+
+pub(super) fn load_commit(conn: &Connection, seq: i64) -> rusqlite::Result<Option<VcsCommit>> {
+    conn.query_row(
+        &format!("{SUMMARY_COLUMNS} WHERE seq = ?1"),
+        params![seq],
+        commit_from_row,
+    )
+    .optional()
+}
+
+pub(super) fn load_children(conn: &Connection, seq: i64) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT seq FROM commits WHERE parent_id = ?1 ORDER BY seq ASC")?;
+    let rows = stmt.query_map(params![seq], |r| r.get::<_, i64>(0))?;
+    rows.map(|r| r.map(|s| s.to_string())).collect()
+}
+
+#[cfg(test)]
 pub(super) fn load_summaries(conn: &Connection) -> rusqlite::Result<Vec<VcsCommit>> {
-    let mut stmt = conn.prepare(
-        "SELECT seq, kind, parent_id, timestamp, label, current_cluster,
-                file_saved, selection_set
-         FROM commits ORDER BY seq ASC",
-    )?;
+    let mut stmt = conn.prepare(&format!("{SUMMARY_COLUMNS} ORDER BY seq ASC"))?;
     let rows = stmt.query_map([], commit_from_row)?;
     rows.collect()
 }

@@ -1,8 +1,7 @@
 import { Debug } from "$lib/details/Util";
 import type { Id } from "$lib/Schema";
 import type { Commit } from "$lib/Backend";
-import type { ReadonlyVersionControl } from "$lib/VersionControl";
-import { GraphLayoutCache } from "./Cache";
+import type { HistoryWindow } from "$lib/VersionControl";
 
 export type PositionedNode = {
     commit: Commit,
@@ -39,14 +38,12 @@ export type GraphLayout = {
 
 /** The subset of `DocumentContext` that graph layout actually needs. */
 export type GraphLayoutContext = {
-    readonly versionControl: ReadonlyVersionControl,
+    readonly versionControl: HistoryWindow,
     readonly currentCommitId: Id<Commit>,
     readonly currentDiffCommit?: Id<Commit>,
 };
 
-export function graphLayout(
-    c: GraphLayoutContext, cache: GraphLayoutCache,
-): GraphLayout {
+export function graphLayout(c: GraphLayoutContext): GraphLayout {
     const vc = c.versionControl;
 
     // recent on top
@@ -54,52 +51,17 @@ export function graphLayout(
     const nodeMap = new Map<Id<Commit>, Node>();
     const nodes: Node[] = [];
 
-    cache.ensureInitialized();
-    const boundarySet = cache.boundarySet;
-
-    // Current commit and diff target are visible regardless of boundaries.
-    // They change far more often than the history, so they are handled as a
-    // per-call overlay rather than part of the persistent cache.
-    const forced = new Set<Id<Commit>>([c.currentCommitId]);
-    if (c.currentDiffCommit) forced.add(c.currentDiffCommit);
-
-    const isVisible = (id: Id<Commit>) =>
-        id === vc.initialCommit || boundarySet.has(id) || forced.has(id);
-
-    // Non-boundary commits in a forced node's segment attach to that node.
-    const forcedAncestor = new Map<Id<Commit>, Id<Commit>>();
-    for (const f of forced) {
-        if (f === vc.initialCommit || boundarySet.has(f)) continue;
-
-        const stack = [...vc.forwardLinks(f)];
-        while (stack.length > 0) {
-            const id = stack.pop()!;
-            if (id === vc.initialCommit
-                || boundarySet.has(id)
-                || forced.has(id)
-                || forcedAncestor.has(id)) continue;
-
-            forcedAncestor.set(id, f);
-            stack.push(...vc.forwardLinks(id));
-        }
-    }
-
-    const visibleAncestor = (id: Id<Commit>): Id<Commit> => {
-        if (isVisible(id)) return id;
-        const forcedBy = forcedAncestor.get(id);
-        if (forcedBy !== undefined) return forcedBy;
-        return cache.baseAncestor(id);
-    };
-
-    // process skipping
+    // The backend already collapsed non-boundary commits; every entry is a
+    // visible row, and `visibleParent` carries the edge through skipped ones.
     const visibleChildren = new Map<Id<Commit>, Id<Commit>[]>();
+    const visibleParent = new Map<Id<Commit>, Id<Commit>>();
     for (const id of commits) {
-        if (id === vc.initialCommit || !isVisible(id)) continue;
-        const commit = vc.get(id);
-        // Merge commits are not supported yet
-        if (commit.type !== 'delta') continue;
+        if (id === vc.initialCommit || !vc.isDelta(id)) continue;
 
-        const parent = visibleAncestor(commit.parent);
+        const parent = vc.visibleParent(id);
+        if (parent === undefined || !vc.get(parent)) continue;
+
+        visibleParent.set(id, parent);
         const children = visibleChildren.get(parent) ?? [];
         children.push(id);
         visibleChildren.set(parent, children);
@@ -109,8 +71,7 @@ export function graphLayout(
     // A bit of this was written by Gemini 3 Pro
     let y = 0;
     for (const id of commits) {
-        if (!isVisible(id)) continue;
-        // The initial commit has no commit object, and non-delta commits are not supported yet
+        // Non-delta commits are not supported yet
         if (id !== vc.initialCommit && !vc.isDelta(id)) continue;
 
         // children in insertion order, for edge traversal
@@ -181,8 +142,10 @@ export function graphLayout(
         for (const child of children)
             if (child.topmostY < topmostY) topmostY = child.topmostY;
 
+        const commit = vc.get(id);
+        Debug.assert(!!commit);
         const node: Node = {
-            commit: vc.get(id), x: 0, y, maxX: 0,
+            commit, x: 0, y, maxX: 0,
             widths, dense, topmostY, deltaX: 0, children,
         };
         nodeMap.set(id, node);
@@ -190,14 +153,26 @@ export function graphLayout(
         y++;
     }
 
-    // resolve x positions and emit edges
+    // A truncated window is a forest: nodes without a loaded parent are
+    // frontier roots. Lay the roots side by side using their widest rows.
     const edges: GraphEdge[] = [];
-    const initial = nodeMap.get(vc.initialCommit);
-    Debug.assert(!!initial);
+    const roots = nodes.filter((node) => !visibleParent.has(node.commit.id));
+    const globalWidths: Widths = {};
+    let offset = 0;
+    for (const root of roots) {
+        root.deltaX = offset;
+        let maxWidth = 0;
+        for (const [row, width] of Object.entries(root.widths)) {
+            const yx = Number(row);
+            globalWidths[yx] = Math.max(globalWidths[yx] ?? 0, offset + width);
+            if (width > maxWidth) maxWidth = width;
+        }
+        offset += maxWidth + 1;
+    }
 
     // don't use recursion here as we can break the call stack limit
     type StackItem = { node: Node, x: number }
-    const stack: StackItem[] = [{ node: initial, x: 0 }];
+    const stack: StackItem[] = roots.map((node) => ({ node, x: node.deltaX }));
     let item: StackItem | undefined;
     while ((item = stack.pop())) {
         item.node.x = item.x;
@@ -211,12 +186,12 @@ export function graphLayout(
     if (c.currentDiffCommit) {
         const orig = nodeMap.get(c.currentDiffCommit);
         const current = nodeMap.get(c.currentCommitId);
-        Debug.assert(!!orig && !!current);
-        edges.push({ from: orig, to: current, type: 'merging' });
+        if (orig && current) {
+            edges.push({ from: orig, to: current, type: 'merging' });
+        }
     }
 
     // maxX is just the global width at that Y level
-    const globalWidths = initial.widths;
     for (const node of nodes) {
         node.maxX = globalWidths[node.y] ?? 0;
     }

@@ -1,94 +1,124 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::model::PathSegment;
+
+enum Parent {
+    Missing,
+    Root,
+    Delta(i64),
+}
+
+fn parent_of(conn: &Connection, seq: i64) -> Result<Parent, String> {
+    let parent = conn
+        .query_row(
+            "SELECT parent_id FROM commits WHERE seq = ?1",
+            params![seq],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    Ok(match parent {
+        None => Parent::Missing,
+        Some(None) => Parent::Root,
+        Some(Some(parent)) => Parent::Delta(parent),
+    })
+}
+
+fn steps(conn: &Connection, seq: i64) -> Result<(Option<Value>, Option<Value>), String> {
+    let (source, target): (Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT source_steps, target_steps FROM commits WHERE seq = ?1",
+            params![seq],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok((
+        source.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+        target.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+    ))
+}
 
 pub(super) fn plan_path(
     conn: &Connection,
     from: &str,
     to: &str,
 ) -> Result<Vec<PathSegment>, String> {
-    let mut stmt = conn
-        .prepare("SELECT seq, parent_id FROM commits")
-        .map_err(|e| e.to_string())?;
-    let mut parents: HashMap<String, Option<String>> = HashMap::new();
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    for row in rows {
-        let (id, parent) = row.map_err(|e| e.to_string())?;
-        parents.insert(id.to_string(), parent.map(|p| p.to_string()));
-    }
-    drop(stmt);
+    let from_seq = from
+        .parse::<i64>()
+        .map_err(|_| format!("invalid commit id {from}"))?;
+    let to_seq = to
+        .parse::<i64>()
+        .map_err(|_| format!("invalid commit id {to}"))?;
 
-    if !parents.contains_key(from) {
-        return Err(format!("commit {from} does not exist"));
-    }
-    if !parents.contains_key(to) {
-        return Err(format!("commit {to} does not exist"));
-    }
-    if from == to {
+    if from_seq == to_seq {
+        if matches!(parent_of(conn, from_seq)?, Parent::Missing) {
+            return Err(format!("commit {from} does not exist"));
+        }
         return Ok(Vec::new());
     }
 
-    let parent_of = |id: &str| -> Option<String> { parents.get(id).and_then(Option::clone) };
-
     // Walk the `from` side once and collect its ancestors. Then walk `to`
-    // upwards until the paths meet. This is O(depth) and needs no stored
-    // depth column.
-    let mut ancestors: HashSet<String> = HashSet::new();
-    let mut cursor = from.to_string();
+    // upwards until the paths meet. Only parent pointers are read here.
+    let mut ancestors: HashSet<i64> = HashSet::new();
+    let mut cursor = from_seq;
     loop {
-        ancestors.insert(cursor.clone());
-        match parent_of(&cursor) {
-            Some(parent) => cursor = parent,
-            None => break,
+        ancestors.insert(cursor);
+        match parent_of(conn, cursor)? {
+            Parent::Delta(parent) => cursor = parent,
+            Parent::Root => break,
+            Parent::Missing => return Err(format!("commit {from} does not exist")),
         }
     }
 
-    let mut cursor = to.to_string();
+    let mut cursor = to_seq;
     let lca = loop {
         if ancestors.contains(&cursor) {
             break cursor;
         }
-        cursor = parent_of(&cursor).ok_or_else(|| "commits are not connected".to_string())?;
+        match parent_of(conn, cursor)? {
+            Parent::Delta(parent) => cursor = parent,
+            Parent::Root => return Err("commits are not connected".into()),
+            Parent::Missing => return Err(format!("commit {to} does not exist")),
+        }
     };
 
-    let mut backward: Vec<String> = Vec::new();
-    let mut cursor = from.to_string();
+    let mut backward: Vec<i64> = Vec::new();
+    let mut cursor = from_seq;
     while cursor != lca {
-        backward.push(cursor.clone());
-        cursor = parent_of(&cursor).ok_or_else(|| "broken parent chain".to_string())?;
+        backward.push(cursor);
+        match parent_of(conn, cursor)? {
+            Parent::Delta(parent) => cursor = parent,
+            Parent::Missing | Parent::Root => {
+                return Err("broken parent chain".to_string());
+            }
+        }
     }
 
-    let mut forward_rev: Vec<String> = Vec::new();
-    let mut cursor = to.to_string();
+    let mut forward_rev: Vec<i64> = Vec::new();
+    let mut cursor = to_seq;
     while cursor != lca {
-        forward_rev.push(cursor.clone());
-        cursor = parent_of(&cursor).ok_or_else(|| "broken parent chain".to_string())?;
+        forward_rev.push(cursor);
+        match parent_of(conn, cursor)? {
+            Parent::Delta(parent) => cursor = parent,
+            Parent::Missing | Parent::Root => {
+                return Err("broken parent chain".to_string());
+            }
+        }
     }
     forward_rev.reverse();
 
     let mut result = Vec::with_capacity(backward.len() + forward_rev.len());
-    for (direction, ids) in [("backward", backward), ("forward", forward_rev)] {
-        for id in ids {
-            let seq: i64 = id.parse().map_err(|_| format!("invalid commit id {id}"))?;
-            let (source, target): (Option<String>, Option<String>) = conn
-                .query_row(
-                    "SELECT source_steps, target_steps FROM commits WHERE seq = ?1",
-                    params![seq],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .map_err(|e| e.to_string())?;
+    for (direction, seqs) in [("backward", backward), ("forward", forward_rev)] {
+        for seq in seqs {
+            let (source, target) = steps(conn, seq)?;
             result.push(PathSegment {
-                id,
+                id: seq.to_string(),
                 direction: direction.into(),
-                source: source.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
-                target: target.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+                source,
+                target,
             });
         }
     }

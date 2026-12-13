@@ -152,6 +152,9 @@ export class DocumentContext {
         const target = snapshot.target;
         const chats = snapshot.chats.map((x) => ChatSession.deserialize(x));
         const vc = new SqliteVersionControl(snapshot);
+        // `addAttr` targets the latest commit; keep it resident so saving works
+        // before the graph has loaded its first window.
+        await vc.get(snapshot.latestCommit);
         const ctx = new DocumentContext(
             source, target, vc,
             snapshot.currentCommit,

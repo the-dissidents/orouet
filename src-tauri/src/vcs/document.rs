@@ -7,10 +7,15 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 use super::db::{
-    document_exists, ensure_schema, insert_document, insert_root, load_summaries, new_id, now_ms,
+    document_exists, ensure_schema, insert_document, insert_root, load_children, load_commit,
+    load_summaries_page, new_id, now_ms,
 };
-use super::model::{ImportDocument, NewCommit, OpenSnapshot, PathSegment, UpdateAttrs, VcsCommit};
+use super::model::{
+    BoundaryCondition, HistoryPage, ImportDocument, NewCommit, OpenSnapshot, PathSegment,
+    UpdateAttrs, VcsCommit, VisiblePage,
+};
 use super::path::plan_path;
+use super::visible::visible_history;
 
 /// A single version-controlled document backed by SQLite.
 pub struct VcsDocument {
@@ -99,25 +104,80 @@ impl VcsDocument {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "document row is missing".to_string())?;
 
-        let next_seq: i64 = self
+        let (latest, next_seq): (i64, i64) = self
             .conn
-            .query_row("SELECT COALESCE(MAX(seq), 0) + 1 FROM commits", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COALESCE(MAX(seq), 0), COALESCE(MAX(seq), 0) + 1 FROM commits",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        let commit_count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM commits WHERE kind != 'root'",
+                [],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
         let parse = |s: &str| serde_json::from_str::<Value>(s).unwrap_or(Value::Null);
         Ok(OpenSnapshot {
             doc_id: self.id.clone(),
             path: self.path.as_ref().map(|p| p.to_string_lossy().to_string()),
             initial_commit: self.initial_commit.to_string(),
+            latest_commit: latest.to_string(),
             current_commit: row.3.to_string(),
             checkpoint_commit: row.4.to_string(),
             next_seq,
+            commit_count,
             source: parse(&row.0),
             target: parse(&row.1),
             chats: parse(&row.2),
-            summaries: load_summaries(&self.conn).map_err(|e| e.to_string())?,
         })
+    }
+
+    pub fn history(
+        &self,
+        before: Option<&str>,
+        after: Option<&str>,
+        limit: i64,
+    ) -> Result<HistoryPage, String> {
+        let before = before.map(parse_seq).transpose()?;
+        let after = after.map(parse_seq).transpose()?;
+        let (summaries, has_more) =
+            load_summaries_page(&self.conn, before, after, limit).map_err(|e| e.to_string())?;
+        Ok(HistoryPage {
+            summaries,
+            has_more,
+        })
+    }
+
+    pub fn visible_history(
+        &self,
+        condition: &BoundaryCondition,
+        before: Option<&str>,
+        limit: i64,
+        forced: &[String],
+    ) -> Result<VisiblePage, String> {
+        let before = before.map(parse_seq).transpose()?;
+        let limit = usize::try_from(limit.max(1)).unwrap_or(usize::MAX);
+        let forced = forced
+            .iter()
+            .map(|id| parse_seq(id))
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        visible_history(&self.conn, condition, &forced, before, limit)
+    }
+
+    pub fn get(&self, id: &str) -> Result<VcsCommit, String> {
+        let seq = parse_seq(id)?;
+        load_commit(&self.conn, seq)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("commit {id} does not exist"))
+    }
+
+    pub fn children(&self, id: &str) -> Result<Vec<String>, String> {
+        let seq = parse_seq(id)?;
+        load_children(&self.conn, seq).map_err(|e| e.to_string())
     }
 
     pub fn append(&self, commit: NewCommit) -> Result<VcsCommit, String> {
