@@ -4,7 +4,8 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import debugInfoSvelte from './vite-plugins/DebugInfoSvelte.ts';
 import debugInfoTS from './vite-plugins/DebugInfoTS.ts';
-import Inspect from 'vite-plugin-inspect';
+// import Inspect from 'vite-plugin-inspect';
+import { visualizer } from "rollup-plugin-visualizer";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -29,6 +30,10 @@ export default defineConfig(async () => ({
     }),
     debugInfoSvelte(),
     debugInfoTS(),
+    visualizer({
+        template: 'treemap',
+        gzipSize: true,
+    })
 
     // this somehow conflicts with SCSS preprocessor
     // Inspect(),
