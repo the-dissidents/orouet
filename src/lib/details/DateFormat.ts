@@ -1,4 +1,4 @@
-import { getLocale } from "$lib/I18n";
+import { getLocale } from "#lib/I18n.ts";
 
 type DateFormatOptions = {
     // Dates within this many calendar days retain their time.

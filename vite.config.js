@@ -1,7 +1,9 @@
 import { defineConfig } from "vite";
+import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
-import debugInfoSvelte from './vite-plugins/DebugInfoSvelte';
-import debugInfoTS from './vite-plugins/DebugInfoTS';
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import debugInfoSvelte from './vite-plugins/DebugInfoSvelte.ts';
+import debugInfoTS from './vite-plugins/DebugInfoTS.ts';
 import Inspect from 'vite-plugin-inspect';
 
 const host = process.env.TAURI_DEV_HOST;
@@ -9,7 +11,22 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [
-    sveltekit(),
+    sveltekit({
+      // Tauri doesn't have a Node.js server to do proper SSR
+      // so we use adapter-static with a fallback to index.html to put the site in SPA mode
+      // See: https://svelte.dev/docs/kit/single-page-apps
+      // See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
+      adapter: adapter({ fallback: 'index.html' }),
+      preprocess: vitePreprocess({
+        script: true,
+        style: true
+      }),
+      compilerOptions: {
+        experimental: {
+          async: true
+        }
+      }
+    }),
     debugInfoSvelte(),
     debugInfoTS(),
 

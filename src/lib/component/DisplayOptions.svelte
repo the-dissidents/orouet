@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TextOptions } from "$lib/TextOptions";
+  import type { TextOptions } from "#lib/TextOptions.ts";
   import { _ } from "svelte-i18n";
   import { ConfigRow, ConfigTable, NumberInput } from "@the_dissidents/svelte-ui";
 

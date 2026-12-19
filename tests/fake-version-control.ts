@@ -1,7 +1,7 @@
-import { id, type Id } from "$lib/Schema";
-import type { Commit, DeltaCommit, RootCommit } from "$lib/Backend";
-import type { HistoryWindow } from "$lib/VersionControl";
-import { Debug } from "$lib/details/Util";
+import { id, type Id } from "#lib/Schema.ts";
+import type { Commit, DeltaCommit, RootCommit } from "#lib/Backend.ts";
+import type { HistoryWindow } from "#lib/VersionControl.ts";
+import { Debug } from "#lib/details/Util.ts";
 
 export type FakeAttrs = {
     timestamp: number,

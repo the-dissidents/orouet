@@ -1,4 +1,4 @@
-import { wait } from "$lib/details/Util";
+import { wait } from "#lib/details/Util.ts";
 import { LoremIpsum } from "lorem-ipsum";
 import type { ChatProvider, Message } from "./ChatProvider";
 

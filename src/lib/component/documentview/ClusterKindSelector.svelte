@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Debug } from "$lib/details/Util";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import { Debug } from "#lib/details/Util.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import { unbindEvents } from "@the_dissidents/svelte-ui";
   import { FeatherIcon, Heading1Icon, Heading2Icon, Heading3Icon, Heading4Icon, Heading5Icon, Heading6Icon, MegaphoneIcon, QuoteIcon, SpotlightIcon, TextAlignStartIcon } from "@lucide/svelte";
   import { Menu } from "@tauri-apps/api/menu";
-  import { Cluster, ClusterKind, ClusterKindCategories, ClusterKinds } from "$lib/Schema";
+  import { Cluster, ClusterKind, ClusterKindCategories, ClusterKinds } from "#lib/Schema.ts";
   import { Transform } from "prosemirror-transform";
   import { _ } from "svelte-i18n";
 

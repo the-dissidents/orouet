@@ -1,5 +1,5 @@
-import { Debug, joinArray } from "$lib/details/Util";
-import { parseDOMDoc, PaneSchema, makeCluster, makeBlock, isCluster, Cluster, Block, ClusterKind } from "$lib/Schema";
+import { Debug, joinArray } from "#lib/details/Util.ts";
+import { parseDOMDoc, PaneSchema, makeCluster, makeBlock, isCluster, Cluster, Block, ClusterKind } from "#lib/Schema.ts";
 import { Fragment, Slice } from "prosemirror-model";
 import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";

@@ -5,7 +5,7 @@
 export const ssr = false;
 
 import '../styles.scss';
-import '$lib/I18n.js';
+import '#lib/I18n.ts';
 import { waitLocale } from 'svelte-i18n';
 
 export const load = async () => {

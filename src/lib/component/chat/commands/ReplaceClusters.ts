@@ -1,8 +1,8 @@
-import { Cluster, Doc, ClusterKind, ClusterKinds, parseDOMCluster, type Pointer } from "$lib/Schema";
+import { Cluster, Doc, ClusterKind, ClusterKinds, parseDOMCluster, type Pointer } from "#lib/Schema.ts";
 import type { Fragment } from "prosemirror-model";
 import type { Transform } from "prosemirror-transform";
 import { CommandResult, type Command, type CommandError } from "../SystemPrompt";
-import { Debug } from "$lib/details/Util";
+import { Debug } from "#lib/details/Util.ts";
 
 function replaceCluster(
     tr: Transform, [c, pos]: Pointer<Cluster>, content: Fragment

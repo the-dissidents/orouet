@@ -1,7 +1,7 @@
-import { Debug } from "$lib/details/Util";
-import type { Id } from "$lib/Schema";
-import type { Commit } from "$lib/Backend";
-import type { HistoryWindow } from "$lib/VersionControl";
+import { Debug } from "#lib/details/Util.ts";
+import type { Id } from "#lib/Schema.ts";
+import type { Commit } from "#lib/Backend.ts";
+import type { HistoryWindow } from "#lib/VersionControl.ts";
 
 export type PositionedNode = {
     commit: Commit,

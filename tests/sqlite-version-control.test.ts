@@ -13,13 +13,13 @@ const mocks = vi.hoisted(() => ({
     count: vi.fn(async () => 0),
 }));
 
-vi.mock("$lib/Backend", () => ({
+vi.mock("#lib/Backend.ts", () => ({
     VcsBackend: mocks,
 }));
 
-import type { Commit, VcsCommit, VcsNewCommit, VcsSnapshot } from "$lib/Backend";
-import type { Id } from "$lib/Schema";
-import { SqliteVersionControl } from "$lib/VersionControl";
+import type { Commit, VcsCommit, VcsNewCommit, VcsSnapshot } from "#lib/Backend.ts";
+import type { Id } from "#lib/Schema.ts";
+import { SqliteVersionControl } from "#lib/VersionControl.ts";
 
 const id = <T>(value: string) => value as Id<T>;
 

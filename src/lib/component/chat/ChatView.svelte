@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { Debug, wait } from "$lib/details/Util";
-  import type { ChatProvider } from "$lib/llm/ChatProvider";
-  import { ChatSession, MessageWithMetadata } from "$lib/llm/ChatSession.svelte";
+  import { Debug, wait } from "#lib/details/Util.ts";
+  import type { ChatProvider } from "#lib/llm/ChatProvider.ts";
+  import { ChatSession, MessageWithMetadata } from "#lib/llm/ChatSession.svelte.ts";
   import type { Attachment } from "svelte/attachments";
 
   import { SendIcon, SquareIcon } from '@lucide/svelte';
 
   import { getSystemPrompt, parseFencedCommands } from "./SystemPrompt";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import { LoremIpsum } from "lorem-ipsum";
   import { _ } from "svelte-i18n";
 

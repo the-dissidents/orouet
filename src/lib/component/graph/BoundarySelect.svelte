@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { BoundaryCondition } from "$lib/Boundary";
+  import type { BoundaryCondition } from "#lib/Boundary.ts";
   import { ConfigRow, ConfigTable, NumberInput } from "@the_dissidents/svelte-ui";
   import { _ } from "svelte-i18n";
 

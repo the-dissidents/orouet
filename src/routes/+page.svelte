@@ -2,20 +2,20 @@
   import { TextInitialIcon, GitGraphIcon, MessagesSquareIcon, FlaskConicalIcon, SearchIcon } from '@lucide/svelte';
   import { ButtonStrip, Resizer, StripItem, StripRadioItem, Tooltip } from '@the_dissidents/svelte-ui';
 
-  import { DocumentContext } from '$lib/DocumentContext.svelte';
-  import { Block, Cluster, columnPosition } from '$lib/Schema';
-  import { Backend } from '$lib/Backend';
+  import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
+  import { Block, Cluster, columnPosition } from '#lib/Schema.ts';
+  import { Backend } from '#lib/Backend.ts';
 
-  import { Memorized } from '$lib/details/Memorized.svelte';
+  import { Memorized } from '#lib/details/Memorized.svelte.ts';
 
-  import Editor from '$lib/component/documentview/Editor.svelte';
-  import DisplayOptions from '$lib/component/DisplayOptions.svelte';
-  import CommitGraph from '$lib/component/graph/CommitGraph.svelte';
-  import LocaleSelect from '$lib/component/LocaleSelect.svelte';
-  import ChatPanel from '$lib/component/chat/ChatPanel.svelte';
+  import Editor from '#lib/component/documentview/Editor.svelte';
+  import DisplayOptions from '#lib/component/DisplayOptions.svelte';
+  import CommitGraph from '#lib/component/graph/CommitGraph.svelte';
+  import LocaleSelect from '#lib/component/LocaleSelect.svelte';
+  import ChatPanel from '#lib/component/chat/ChatPanel.svelte';
 
   import { _, locales } from 'svelte-i18n';
-  import { locale, getTextDirection } from '$lib/I18n.js';
+  import { locale, getTextDirection } from '#lib/I18n.ts';
 
   import { basename } from '@tauri-apps/api/path';
   import * as dialog from '@tauri-apps/plugin-dialog';
@@ -31,11 +31,11 @@
   });
 
   import { onDestroy } from 'svelte';
-  import { wait } from '$lib/details/Util';
+  import { wait } from '#lib/details/Util.ts';
 
   import text from '../data/kafka.txt?raw';
-  import { getSystemPrompt, parseFencedCommands } from '$lib/component/chat/SystemPrompt';
-  import Search from '$lib/component/Search.svelte';
+  import { getSystemPrompt, parseFencedCommands } from '#lib/component/chat/SystemPrompt.ts';
+  import Search from '#lib/component/Search.svelte';
 
   let ctx = $state<DocumentContext>();
 

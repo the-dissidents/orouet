@@ -1,13 +1,13 @@
-import { isBoundary, type BoundaryCondition, type CommitLookup } from "$lib/Boundary";
+import { isBoundary, type BoundaryCondition, type CommitLookup } from "#lib/Boundary.ts";
 import type {
     GraphEdge,
     GraphLayout,
     GraphLayoutContext,
     PositionedNode,
-} from "$lib/component/graph/Layout";
-import type { Id } from "$lib/Schema";
-import { Debug } from "$lib/details/Util";
-import type { Commit } from "$lib/Backend";
+} from "#lib/component/graph/Layout.ts";
+import type { Id } from "#lib/Schema.ts";
+import { Debug } from "#lib/details/Util.ts";
+import type { Commit } from "#lib/Backend.ts";
 
 type Node = PositionedNode & {
     widths: Record<number, number>,

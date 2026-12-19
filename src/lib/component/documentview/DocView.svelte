@@ -15,9 +15,9 @@
 </script>
 
 <script lang="ts">
-  import { Cluster, PaneSchema, type Doc } from "$lib/Schema";
-  import { createNodeView } from "$lib/details/NodeView.svelte";
-  import { Debug } from "$lib/details/Util";
+  import { Cluster, PaneSchema, type Doc } from "#lib/Schema.ts";
+  import { createNodeView } from "#lib/details/NodeView.svelte.ts";
+  import { Debug } from "#lib/details/Util.ts";
 
   import { toggleMark, newlineInCode, selectAll, chainCommands, deleteSelection } from "prosemirror-commands";
   import { keymap } from "prosemirror-keymap";
@@ -30,12 +30,12 @@
   import ClusterView from "./ClusterView.svelte";
   import type { SvelteHTMLElements } from "svelte/elements";
   import { placeholder } from "./Placeholder";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import { gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, mergeBlockUpIfAtStart, mergeClusterUpIfAtStart, noop, redo, splitBlock, splitCluster, stopIfAcrossClusters, testCommand, undo } from "./Commands";
-  import type { TextOptions } from "$lib/TextOptions";
-  import { computeDiff, generateMarkers, linearize, type LinearizationOptions, type VisualMarker } from "$lib/details/Richdiff";
+  import type { TextOptions } from "#lib/TextOptions.ts";
+  import { computeDiff, generateMarkers, linearize, type LinearizationOptions, type VisualMarker } from "#lib/details/Richdiff.ts";
   import { diffPluginKey, diffVisualization } from "./Diffview";
-  import { DebouncedTask } from "$lib/details/DebouncedTask";
+  import { DebouncedTask } from "#lib/details/DebouncedTask.ts";
   import { pasteHandler } from "./PasteHandler";
 
   import { _ } from "svelte-i18n";

@@ -2,8 +2,8 @@
 
 import OpenAI from "openai";
 import type { ChatProvider, Message } from "./ChatProvider";
-import { Secrets } from "$lib/Backend";
-import { Debug } from "$lib/details/Util";
+import { Secrets } from "#lib/Backend.ts";
+import { Debug } from "#lib/details/Util.ts";
 
 type OpenAIMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 

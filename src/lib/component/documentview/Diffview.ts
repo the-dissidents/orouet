@@ -1,6 +1,6 @@
 // Mostly written by Gemini 3 Pro
 
-import type { VisualMarker } from '$lib/details/Richdiff';
+import type { VisualMarker } from '#lib/details/Richdiff.ts';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 

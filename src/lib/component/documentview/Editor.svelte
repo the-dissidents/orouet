@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Resizer } from "@the_dissidents/svelte-ui";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
-  import type { Doc } from "$lib/Schema";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
+  import type { Doc } from "#lib/Schema.ts";
   import DocView from "./DocView.svelte";
-  import { Memorized } from "$lib/details/Memorized.svelte";
+  import { Memorized } from "#lib/details/Memorized.svelte.ts";
   import * as z from "zod/v4-mini";
   import ClusterKindSelector from "./ClusterKindSelector.svelte";
 

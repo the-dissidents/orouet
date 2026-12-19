@@ -1,5 +1,5 @@
-import type { Id } from "$lib/Schema";
-import type { Commit } from "$lib/Backend";
+import type { Id } from "#lib/Schema.ts";
+import type { Commit } from "#lib/Backend.ts";
 import * as z from "zod/v4-mini";
 
 export const BoundaryCondition = z.object({

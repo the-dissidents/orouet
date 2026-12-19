@@ -1,4 +1,4 @@
-import { unwrap, type Wrapped } from "$lib/details/Util";
+import { unwrap, type Wrapped } from "#lib/details/Util.ts";
 import type { NodeType } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";

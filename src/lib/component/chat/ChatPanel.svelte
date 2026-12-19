@@ -3,13 +3,13 @@
 </script>
 
 <script lang="ts">
-  import { Memorized } from "$lib/details/Memorized.svelte";
-  import { createChatProvider, ProviderInfo, type ChatProvider } from "$lib/llm/ChatProvider";
-  import { ChatSession } from "$lib/llm/ChatSession.svelte";
+  import { Memorized } from "#lib/details/Memorized.svelte.ts";
+  import { createChatProvider, ProviderInfo, type ChatProvider } from "#lib/llm/ChatProvider.ts";
+  import { ChatSession } from "#lib/llm/ChatSession.svelte.ts";
   import { onMount } from "svelte";
   import ChatView from "./ChatView.svelte";
-  import { Debug } from "$lib/details/Util";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import { Debug } from "#lib/details/Util.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import ChatSettings from "./ChatSettings.svelte";
   import { _ } from "svelte-i18n";
 

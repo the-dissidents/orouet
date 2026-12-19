@@ -73,6 +73,7 @@ export default function debugInfoTS(): Plugin {
           plugins: ['typescript'], // Add 'jsx' if you use .tsx
         },
 
+        sourceMaps: true,
         plugins: [plugin],
         presets: [],
       });
@@ -81,9 +82,20 @@ export default function debugInfoTS(): Plugin {
         return null;
       }
 
+      const map = result.map;
       return {
         code: result.code ?? undefined,
-        map: result.map,
+        // Babel's source map uses readonly arrays, Vite's SourceMapInput wants mutable ones
+        map: map ? {
+          version: map.version,
+          file: map.file,
+          sourceRoot: map.sourceRoot,
+          sources: [...map.sources],
+          sourcesContent: map.sourcesContent ? [...map.sourcesContent] : undefined,
+          names: [...map.names],
+          mappings: map.mappings,
+          ignoreList: map.ignoreList ? [...map.ignoreList] : undefined,
+        } : undefined,
       };
     },
   };

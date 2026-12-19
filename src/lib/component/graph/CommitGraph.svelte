@@ -7,15 +7,15 @@
 </script>
 
 <script lang="ts">
-  import { formatDateTimeList, formatFullDate } from "$lib/details/DateFormat";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import { formatDateTimeList, formatFullDate } from "#lib/details/DateFormat.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import { graphLayout, type EdgeType, type GraphLayout } from "./Layout";
-  import type { Commit } from "$lib/Backend";
+  import type { Commit } from "#lib/Backend.ts";
   import { Collapsible, unbindEvents } from "@the_dissidents/svelte-ui";
   import BoundarySelect from "./BoundarySelect.svelte";
-  import { Memorized } from "$lib/details/Memorized.svelte";
-  import { BoundaryCondition } from "$lib/Boundary";
-  import type { Id } from "$lib/Schema";
+  import { Memorized } from "#lib/details/Memorized.svelte.ts";
+  import { BoundaryCondition } from "#lib/Boundary.ts";
+  import type { Id } from "#lib/Schema.ts";
   import { Menu } from "@tauri-apps/api/menu";
   import { onDestroy, onMount } from "svelte";
 

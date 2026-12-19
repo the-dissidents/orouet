@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Timer } from "$lib/details/Timer.svelte";
-  import type { MessageWithMetadata } from "$lib/llm/ChatSession.svelte";
+  import { Timer } from "#lib/details/Timer.svelte.ts";
+  import type { MessageWithMetadata } from "#lib/llm/ChatSession.svelte.ts";
 
   import SvelteMarkdown from '@humanspeak/svelte-markdown';
   import { AstroidIcon } from '@lucide/svelte';

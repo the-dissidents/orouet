@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { makeDoc } from "$lib/Schema";
-import { DefaultOptions, type TextOptions } from "$lib/TextOptions";
-import { normalizeLegacyImport } from "$lib/LegacyImport";
+import { makeDoc } from "#lib/Schema.ts";
+import { DefaultOptions, type TextOptions } from "#lib/TextOptions.ts";
+import { normalizeLegacyImport } from "#lib/LegacyImport.ts";
 
 function text(options: TextOptions) {
     return {

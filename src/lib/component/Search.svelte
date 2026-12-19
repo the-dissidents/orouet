@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Memorized } from "$lib/details/Memorized.svelte";
-  import type { DocumentContext } from "$lib/DocumentContext.svelte";
+  import { Memorized } from "#lib/details/Memorized.svelte.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import { ButtonStrip, ConfigRow, ConfigTable, StripItem, StripRadioItem } from "@the_dissidents/svelte-ui";
   import { findNext, findPrev, replaceAll, replaceCurrent, replaceNext, SearchQuery, setSearchState } from "prosemirror-search";
   import * as z from 'zod/v4-mini';

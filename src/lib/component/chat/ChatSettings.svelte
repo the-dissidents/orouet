@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Secrets } from "$lib/Backend";
-  import type { ProviderInfo } from "$lib/llm/ChatProvider";
+  import { Secrets } from "#lib/Backend.ts";
+  import type { ProviderInfo } from "#lib/llm/ChatProvider.ts";
   import { ConfigRow, ConfigTable } from "@the_dissidents/svelte-ui";
   import { ArrowLeftIcon, TriangleAlertIcon } from '@lucide/svelte';
   import { _ } from "svelte-i18n";

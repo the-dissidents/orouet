@@ -1,6 +1,6 @@
-import type { BoundaryCondition } from "$lib/Boundary";
-import type { DocumentContext } from "$lib/DocumentContext.svelte";
-import { Cluster, id, PaneSchema } from "$lib/Schema";
+import type { BoundaryCondition } from "#lib/Boundary.ts";
+import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
+import { Cluster, id, PaneSchema } from "#lib/Schema.ts";
 import { TextSelection, type Command } from "prosemirror-state";
 
 export const noop: Command = () => false;
