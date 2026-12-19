@@ -1,7 +1,7 @@
 import { EventHost } from "@the_dissidents/svelte-ui";
 import type { Id } from "./Schema";
 import { VcsBackend, type Commit, type DeltaCommit, type RootCommit, type VcsCommit, type VcsCommitAttrs, type VcsNewCommit, type VcsPathSegment, type VcsSnapshot } from "./Backend";
-import { isBoundary, type BoundaryCondition, type CommitLookup } from "./Boundary";
+import type { BoundaryCondition } from "./Boundary";
 
 const HISTORY_PAGE = 256;
 const CACHE_LIMIT = 4096;
@@ -268,23 +268,9 @@ export class SqliteVersionControl implements VersionControl {
         direction: 'forward' | 'backward',
         condition: BoundaryCondition,
     ): Promise<Id<Commit> | null> {
-        if (direction === 'backward') {
-            let id = from;
-            for (;;) {
-                const commit = await this.get(id);
-                if (commit.type !== 'delta') return id;
-                id = commit.parent;
-                if (await this.#isBoundaryAt(id, 'backward', condition)) return id;
-            }
-        }
-
-        let id = from;
-        for (;;) {
-            const nexts = await this.children(id);
-            if (nexts.length !== 1) return null;
-            id = nexts[0];
-            if (await this.#isBoundaryAt(id, 'forward', condition)) return id;
-        }
+        await this.flush();
+        const id = await VcsBackend.findBoundary(this.docId, from, direction, condition);
+        return id as Id<Commit> | null;
     }
 
     async windowForGraph(
@@ -381,32 +367,6 @@ export class SqliteVersionControl implements VersionControl {
             this.#error = undefined;
             throw error;
         }
-    }
-
-    async #isBoundaryAt(
-        id: Id<Commit>,
-        direction: 'forward' | 'backward',
-        condition: BoundaryCondition,
-    ) {
-        const commit = await this.get(id);
-        const lookup = new Map<Id<Commit>, Commit>([[id, commit]]);
-
-        let nexts: Id<Commit>[] | undefined;
-        if (direction === 'forward') {
-            nexts = await this.children(id);
-        } else if (commit.type === 'delta') {
-            nexts = [commit.parent];
-        }
-
-        if (nexts?.length === 1) {
-            lookup.set(nexts[0], await this.get(nexts[0]));
-        }
-
-        const source: CommitLookup = {
-            get: (x) => lookup.get(x),
-            forwardLinks: (x) => x === id ? nexts : [],
-        };
-        return isBoundary(source, id, direction, condition);
     }
 
     #linkOptimisticChild(parent: Id<Commit>, child: Id<Commit>) {

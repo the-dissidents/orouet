@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     get: vi.fn(),
     history: vi.fn(),
     visibleHistory: vi.fn(),
+    findBoundary: vi.fn(),
     children: vi.fn(),
     count: vi.fn(async () => 0),
 }));
@@ -66,6 +67,7 @@ describe("SqliteVersionControl", () => {
             getCommit(docId, idValue));
         mocks.history.mockResolvedValue({ summaries: [], hasMore: false });
         mocks.visibleHistory.mockResolvedValue({ entries: [], hasMore: false });
+        mocks.findBoundary.mockResolvedValue(null);
         mocks.children.mockResolvedValue([]);
     });
 
@@ -181,26 +183,14 @@ describe("SqliteVersionControl", () => {
         expect(mocks.visibleHistory).toHaveBeenCalledWith('doc', { delay: 500 }, null, 10, []);
     });
 
-    it("finds boundaries by walking the graph, not chronological history", async () => {
-        mocks.children.mockImplementation(async (_docId: string, idValue: string) => {
-            const seq = Number(idValue);
-            return seq < 5 ? [String(seq + 1)] : [];
-        });
+    it("delegates boundary search to the backend", async () => {
         const vc = new SqliteVersionControl(snapshot());
+        mocks.findBoundary.mockResolvedValueOnce('4');
 
-        // Timestamps jump by 1000ms per commit.
         await expect(vc.findBoundary(id<Commit>('5'), 'backward', { delay: 500 }))
             .resolves.toBe('4');
-        await expect(vc.findBoundary(id<Commit>('3'), 'forward', { delay: 500 }))
-            .resolves.toBe('4');
-
-        // Without a matching boundary the backward walk reaches the root.
-        await expect(vc.findBoundary(id<Commit>('3'), 'backward', {}))
-            .resolves.toBe('2');
-
-        mocks.children.mockResolvedValueOnce(['3', '4']);
-        await expect(vc.findBoundary(id<Commit>('2'), 'forward', { delay: 500 }))
-            .resolves.toBeNull();
+        expect(mocks.findBoundary).toHaveBeenCalledWith(
+            'doc', '5', 'backward', { delay: 500 });
     });
 
     it("delegates path planning to the backend", async () => {

@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
 
-use super::db::load_summaries_page;
+use super::db::{load_commit, load_summaries_page};
 use super::model::{BoundaryCondition, VcsCommit, VisibleCommit, VisiblePage};
 
 const BLOCK: i64 = 512;
@@ -10,6 +10,7 @@ const MAX_SCAN: usize = 20_000;
 
 enum ChildAgg {
     One {
+        seq: i64,
         kind: String,
         timestamp: i64,
         selection_set: bool,
@@ -21,7 +22,7 @@ enum ChildAgg {
 fn child_agg(conn: &Connection, seq: i64) -> Result<Option<ChildAgg>, String> {
     let mut stmt = conn
         .prepare_cached(
-            "SELECT kind, timestamp, selection_set, current_cluster
+            "SELECT seq, kind, timestamp, selection_set, current_cluster
              FROM commits WHERE parent_id = ?1 ORDER BY seq ASC LIMIT 2",
         )
         .map_err(|e| e.to_string())?;
@@ -31,10 +32,11 @@ fn child_agg(conn: &Connection, seq: i64) -> Result<Option<ChildAgg>, String> {
         return Ok(None);
     };
     let one = ChildAgg::One {
-        kind: row.get(0).map_err(|e| e.to_string())?,
-        timestamp: row.get(1).map_err(|e| e.to_string())?,
-        selection_set: row.get::<_, i64>(2).map_err(|e| e.to_string())? != 0,
-        current_cluster: row.get(3).map_err(|e| e.to_string())?,
+        seq: row.get(0).map_err(|e| e.to_string())?,
+        kind: row.get(1).map_err(|e| e.to_string())?,
+        timestamp: row.get(2).map_err(|e| e.to_string())?,
+        selection_set: row.get::<_, i64>(3).map_err(|e| e.to_string())? != 0,
+        current_cluster: row.get(4).map_err(|e| e.to_string())?,
     };
     let many = rows.next().map_err(|e| e.to_string())?.is_some();
     Ok(Some(if many { ChildAgg::Many } else { one }))
@@ -72,6 +74,7 @@ fn is_boundary(
         timestamp,
         selection_set,
         current_cluster,
+        ..
     } = child
     else {
         return true;
@@ -92,6 +95,111 @@ fn is_boundary(
         return true;
     }
     false
+}
+
+fn is_boundary_backward(
+    conn: &Connection,
+    condition: &BoundaryCondition,
+    commit: &VcsCommit,
+) -> Result<bool, String> {
+    if commit.kind() == "root" {
+        return Ok(false);
+    }
+
+    let attrs = commit.attrs();
+    if condition.file_saved == Some(true) && attrs.file_saved {
+        return Ok(true);
+    }
+    if condition.has_label == Some(true)
+        && attrs
+            .label
+            .as_deref()
+            .is_some_and(|label| !label.is_empty())
+    {
+        return Ok(true);
+    }
+    if commit.kind() != "delta" {
+        return Ok(true);
+    }
+
+    let Some(parent) = commit.parent() else {
+        return Ok(true);
+    };
+    let Some(next) = load_commit(conn, parent).map_err(|e| e.to_string())? else {
+        return Ok(true);
+    };
+    if next.kind() != "delta" {
+        return Ok(true);
+    }
+
+    let next_attrs = next.attrs();
+    if condition.selection_set == Some(true) && next_attrs.selection_set {
+        return Ok(true);
+    }
+    if let Some(delay) = condition.delay {
+        if (attrs.timestamp - next_attrs.timestamp).abs() > delay {
+            return Ok(true);
+        }
+    }
+    if condition.focused_cluster_change == Some(true)
+        && next_attrs.current_cluster != attrs.current_cluster
+    {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Walk the graph (parent chain or unique-child chain) to the next boundary.
+pub(super) fn find_boundary(
+    conn: &Connection,
+    condition: &BoundaryCondition,
+    from: &str,
+    direction: &str,
+) -> Result<Option<String>, String> {
+    let from_seq = from
+        .parse::<i64>()
+        .map_err(|_| format!("invalid commit id {from}"))?;
+
+    match direction {
+        "backward" => {
+            let mut id = from_seq;
+            loop {
+                let commit = load_commit(conn, id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("commit {id} does not exist"))?;
+                if commit.kind() != "delta" {
+                    return Ok(Some(id.to_string()));
+                }
+                id = commit
+                    .parent()
+                    .ok_or_else(|| format!("commit {id} has no parent"))?;
+                let next = load_commit(conn, id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("commit {id} does not exist"))?;
+                if is_boundary_backward(conn, condition, &next)? {
+                    return Ok(Some(id.to_string()));
+                }
+            }
+        }
+        "forward" => {
+            let empty = HashSet::new();
+            let mut id = from_seq;
+            loop {
+                let Some(ChildAgg::One { seq: child, .. }) = child_agg(conn, id)? else {
+                    return Ok(None);
+                };
+                id = child;
+                let commit = load_commit(conn, id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("commit {id} does not exist"))?;
+                let next_child = child_agg(conn, id)?;
+                if is_boundary(condition, &empty, &commit, next_child.as_ref()) {
+                    return Ok(Some(id.to_string()));
+                }
+            }
+        }
+        other => Err(format!("invalid direction {other}")),
+    }
 }
 
 /// Filter a history page down to the commits the graph should display. Only

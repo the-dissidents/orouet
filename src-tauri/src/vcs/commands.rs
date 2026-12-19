@@ -166,6 +166,22 @@ pub fn vcs_visible_history(
 
 #[tauri::command(async)]
 #[allow(clippy::needless_pass_by_value)]
+pub fn vcs_find_boundary(
+    state: State<'_, VcsState>,
+    doc_id: &str,
+    from: &str,
+    direction: &str,
+    condition: BoundaryCondition,
+) -> Result<Option<String>, String> {
+    let guard = take_open(&state, doc_id)?;
+    let doc = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    doc.find_boundary(from, direction, &condition)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
 pub fn vcs_get(state: State<'_, VcsState>, doc_id: &str, id: &str) -> Result<VcsCommit, String> {
     let guard = take_open(&state, doc_id)?;
     let doc = guard

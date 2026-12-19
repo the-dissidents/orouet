@@ -246,6 +246,18 @@ export const VcsBackend = {
         return z.decode(VcsVisiblePage, data);
     },
 
+    async findBoundary(
+        docId: string,
+        from: string,
+        direction: 'forward' | 'backward',
+        condition: BoundaryCondition,
+    ) {
+        const data = await invoke<string | null>('vcs_find_boundary', {
+            docId, from, direction, condition,
+        });
+        return z.decode(z.nullable(z.string()), data);
+    },
+
     async children(docId: string, id: string) {
         return await invoke<string[]>('vcs_children', {docId, id});
     },

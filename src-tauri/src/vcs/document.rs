@@ -15,7 +15,7 @@ use super::model::{
     UpdateAttrs, VcsCommit, VisiblePage,
 };
 use super::path::plan_path;
-use super::visible::visible_history;
+use super::visible::{find_boundary, visible_history};
 
 /// A single version-controlled document backed by SQLite.
 pub struct VcsDocument {
@@ -166,6 +166,15 @@ impl VcsDocument {
             .map(|id| parse_seq(id))
             .collect::<Result<std::collections::HashSet<_>, _>>()?;
         visible_history(&self.conn, condition, &forced, before, limit)
+    }
+
+    pub fn find_boundary(
+        &self,
+        from: &str,
+        direction: &str,
+        condition: &BoundaryCondition,
+    ) -> Result<Option<String>, String> {
+        find_boundary(&self.conn, condition, from, direction)
     }
 
     pub fn get(&self, id: &str) -> Result<VcsCommit, String> {

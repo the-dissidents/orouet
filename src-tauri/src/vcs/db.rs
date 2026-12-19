@@ -21,7 +21,9 @@ pub(super) fn new_id() -> String {
 pub(super) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         r"
-        PRAGMA journal_mode = WAL;
+        -- Documents are single files; WAL would leave -wal/-shm files beside
+        -- them in the user's directory.
+        PRAGMA journal_mode = DELETE;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
         PRAGMA synchronous = NORMAL;

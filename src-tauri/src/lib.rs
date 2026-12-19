@@ -27,6 +27,7 @@ pub fn run() {
             vcs::vcs_save_checkpoint,
             vcs::vcs_history,
             vcs::vcs_visible_history,
+            vcs::vcs_find_boundary,
             vcs::vcs_get,
             vcs::vcs_children,
             vcs::vcs_plan_path,

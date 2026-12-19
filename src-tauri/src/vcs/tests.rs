@@ -10,7 +10,7 @@ use super::model::{
     BoundaryCondition, CommitAttrs, ImportCommit, ImportDocument, NewCommit, VcsCommit,
 };
 use super::path::plan_path;
-use super::visible::visible_history;
+use super::visible::{find_boundary, visible_history};
 
 fn add_delta_at(conn: &Connection, seq: i64, parent: i64, timestamp: i64) {
     conn.execute(
@@ -160,6 +160,37 @@ fn visible_history_includes_forced_commits_in_edges() {
     assert_eq!(
         entries,
         vec![(1, None), (2, Some("1".into())), (5, Some("2".into()))]
+    );
+}
+
+#[test]
+fn find_boundary_walks_graph() {
+    let conn = Connection::open_in_memory().unwrap();
+    ensure_schema(&conn).unwrap();
+    insert_root(&conn, 0).unwrap();
+    for (seq, timestamp) in [(2, 100), (3, 200), (4, 1000), (5, 1100)] {
+        add_delta_at(&conn, seq, seq - 1, timestamp);
+    }
+
+    let condition = BoundaryCondition {
+        delay: Some(500),
+        ..Default::default()
+    };
+    assert_eq!(
+        find_boundary(&conn, &condition, "5", "backward").unwrap(),
+        Some("4".into())
+    );
+    assert_eq!(
+        find_boundary(&conn, &condition, "4", "backward").unwrap(),
+        Some("2".into())
+    );
+    assert_eq!(
+        find_boundary(&conn, &condition, "3", "forward").unwrap(),
+        Some("5".into())
+    );
+    assert_eq!(
+        find_boundary(&conn, &condition, "5", "forward").unwrap(),
+        None
     );
 }
 
