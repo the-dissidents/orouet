@@ -36,6 +36,8 @@
   import text from '../data/kafka.txt?raw';
   import { getSystemPrompt, parseFencedCommands } from '#lib/component/chat/SystemPrompt.ts';
   import Search from '#lib/component/Search.svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getVersion } from '@tauri-apps/api/app';
 
   let ctx = $state<DocumentContext>();
 
@@ -53,6 +55,9 @@
   let path = $state('');
 
   async function init() {
+    const version = await getVersion();
+    await getCurrentWindow().setTitle(`orouët ${version}`);
+
     await Promise.all([
       wait(500),
       Memorized.init(),
@@ -296,7 +301,7 @@
   // border-bottom: 1px solid gray;
 
   .spacer {
-    width: 150px;
+    width: 200px;
   }
   .path {
     margin-left: 10px;
