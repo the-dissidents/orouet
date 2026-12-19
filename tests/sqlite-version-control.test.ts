@@ -88,6 +88,16 @@ describe("SqliteVersionControl", () => {
         expect(mocks.get).toHaveBeenCalledTimes(2);
     });
 
+    it("still drains after an empty flush", async () => {
+        const vc = new SqliteVersionControl(snapshot());
+
+        await vc.flush();
+        vc.append(commit('3', '2', 2));
+        await vc.flush();
+
+        expect(mocks.append).toHaveBeenCalledOnce();
+    });
+
     it("appends locally first and drains writes only on flush", async () => {
         const vc = new SqliteVersionControl(snapshot());
         const changes: string[] = [];

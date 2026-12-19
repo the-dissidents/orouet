@@ -361,7 +361,9 @@ export class SqliteVersionControl implements VersionControl {
 
     async flush() {
         this.#cancelTimer();
-        await this.#drain();
+        while (this.#pending.length > 0 || this.#draining !== null) {
+            await this.#drain();
+        }
         if (this.#error) {
             const error = this.#error;
             this.#error = undefined;
@@ -422,8 +424,9 @@ export class SqliteVersionControl implements VersionControl {
                     console.error('VCS write failed', error);
                 }
             }
+        })().finally(() => {
             this.#draining = null;
-        })();
+        });
         return this.#draining;
     }
 }
