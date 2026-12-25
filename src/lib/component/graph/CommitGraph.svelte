@@ -35,11 +35,12 @@
 
   let scheduled: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
+  let disposed = false;
 
   // Debounced so graph updates align with the debounced backend writes
   // instead of re-querying once per keystroke.
   function scheduleRelayout() {
-    if (scheduled !== undefined) return;
+    if (disposed || scheduled !== undefined) return;
     scheduled = setTimeout(() => {
       scheduled = undefined;
       void relayout();
@@ -47,35 +48,44 @@
   }
 
   async function relayout() {
+    if (disposed) return;
+    const ctx = context;
+    if (!ctx?.versionControl) return;
     const current = ++generation;
     const condition = boundaryReactive;
-    const extra: Id<Commit>[] = [context.currentCommitId];
-    if (context.currentDiffCommit) extra.push(context.currentDiffCommit);
-    const view = await context.versionControl.windowForGraph(
+    const extra: Id<Commit>[] = [ctx.currentCommitId];
+    if (ctx.currentDiffCommit) extra.push(ctx.currentDiffCommit);
+    const view = await ctx.versionControl.windowForGraph(
       condition, GRAPH_WINDOW, extra);
-    if (current !== generation) return;
+    if (disposed || current !== generation) return;
 
     layout = graphLayout({
       versionControl: view,
-      currentCommitId: context.currentCommitId,
-      currentDiffCommit: context.currentDiffCommit,
+      currentCommitId: ctx.currentCommitId,
+      currentDiffCommit: ctx.currentDiffCommit,
     });
   }
 
   const listener = {};
   onMount(() => {
-    context.versionControl.onChanged.bind(listener, scheduleRelayout);
-    context.onTransform.bind(listener, scheduleRelayout);
+    disposed = false;
+    const ctx = context;
+    if (!ctx?.versionControl) return;
+    ctx.versionControl.onChanged.bind(listener, scheduleRelayout);
+    ctx.onTransform.bind(listener, scheduleRelayout);
     scheduleRelayout();
     return () => {
+      disposed = true;
+      generation++;
       unbindEvents(listener);
       if (scheduled !== undefined) clearTimeout(scheduled);
+      scheduled = undefined;
     };
   });
 
   const unsubscribeBoundary = boundary.subscribe((v) => {
     boundaryReactive = v;
-    scheduleRelayout();
+    if (!disposed) scheduleRelayout();
   });
   onDestroy(unsubscribeBoundary);
 

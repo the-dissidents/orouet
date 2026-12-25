@@ -49,12 +49,39 @@
   const rightSize = Memorized.$('right-size', z.string(), '33vw');
   const activeSide = $derived(editor?.activeSide());
   const selection = $derived(editor?.selection());
-  const selectionInfo = $derived.by(() => {
-    if (!ctx || !selection) return undefined;
-    return describeSelection(ctx, selection);
+
+  type SelectionInfo = {
+    pos: number;
+    side: 'source' | 'target' | null;
+    clusterIndex: number;
+    clusterCount: number;
+    blockIndex: number | null;
+    blockCount: number | null;
+    column: number | null;
+    selectionLength: number | null;
+  };
+  const EMPTY_SELECTION_INFO: SelectionInfo = {
+    pos: 0,
+    side: null,
+    clusterIndex: -1,
+    clusterCount: 0,
+    blockIndex: null,
+    blockCount: null,
+    column: null,
+    selectionLength: null,
+  };
+
+  const selectionInfo = $derived.by<SelectionInfo>(() => {
+    if (!ctx || !selection) return EMPTY_SELECTION_INFO;
+    try {
+      if (selection.$from.doc !== ctx.content) return EMPTY_SELECTION_INFO;
+      return describeSelection(ctx, selection);
+    } catch {
+      return EMPTY_SELECTION_INFO;
+    }
   });
 
-  function describeSelection(dc: UnifiedDocumentContext, sel: Selection) {
+  function describeSelection(dc: UnifiedDocumentContext, sel: Selection): SelectionInfo {
     const doc = dc.content;
     const head = sel.$head;
     const cluster = enclosingCluster(doc, sel.from);
@@ -200,7 +227,9 @@
     </div>
   </header>
   <main class="page">
-    <Editor context={ctx} bind:this={editor} />
+    {#key ctx}
+      <Editor context={ctx} bind:this={editor} />
+    {/key}
     <Resizer first={rightPane!} bind:value={$rightSize} reverse vertical useViewportFraction/>
     <div class="pane" bind:this={rightPane}>
       <ButtonStrip bind:selectValue={page} id='pageselector'>
@@ -254,7 +283,7 @@
   </main>
   <footer>
     <div class="grow">{status}</div>
-    {#if selectionInfo}
+    {#if selection}
     <div class="border">
       <span class="label">IDX:</span> {selectionInfo.pos}
     </div>
