@@ -2,7 +2,7 @@
   import type { NodeViewProps } from "#lib/details/NodeView.svelte.ts";
   import NodeViewContent from "#lib/details/NodeViewContent.svelte";
   import { Debug } from "#lib/details/Util.ts";
-  import { PaneSchema, type Cluster } from "#lib/Schema.ts";
+  import { PaneSchema, type Cluster } from "#lib/legacy/Schema.ts";
   import type { PaneContext } from "./DocView.svelte";
 
   interface Props extends NodeViewProps {

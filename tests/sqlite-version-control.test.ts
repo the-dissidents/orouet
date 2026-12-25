@@ -18,7 +18,7 @@ vi.mock("#lib/Backend.ts", () => ({
 }));
 
 import type { Commit, VcsCommit, VcsNewCommit, VcsSnapshot } from "#lib/Backend.ts";
-import type { Id } from "#lib/Schema.ts";
+import type { Id } from "#lib/legacy/Schema.ts";
 import { SqliteVersionControl } from "#lib/VersionControl.ts";
 
 const id = <T>(value: string) => value as Id<T>;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BoundaryCondition } from "#lib/Boundary.ts";
 import { graphLayout, type GraphLayout } from "#lib/component/graph/Layout.ts";
-import type { Id } from "#lib/Schema.ts";
+import type { Id } from "#lib/legacy/Schema.ts";
 import type { Commit } from "#lib/Backend.ts";
 import { FakeVersionControl } from "./fake-version-control";
 import { filteredWindow } from "./filtered-window";

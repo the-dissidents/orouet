@@ -1,5 +1,5 @@
 import { Debug } from "#lib/details/Util.ts";
-import { Doc, PaneSchema } from "#lib/Schema.ts";
+import { Doc, PaneSchema } from "#lib/legacy/Schema.ts";
 import type { Docs } from "#lib/Backend.ts";
 import { DOMSerializer } from "prosemirror-model";
 

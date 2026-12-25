@@ -1,5 +1,5 @@
 import { EventHost } from "@the_dissidents/svelte-ui";
-import type { Id } from "./Schema";
+import type { Id } from "./legacy/Schema";
 import { VcsBackend, type Commit, type DeltaCommit, type RootCommit, type VcsCommit, type VcsCommitAttrs, type VcsNewCommit, type VcsPathSegment, type VcsSnapshot } from "./Backend";
 import type { BoundaryCondition } from "./Boundary";
 

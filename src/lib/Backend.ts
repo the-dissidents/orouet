@@ -1,6 +1,6 @@
 import * as z from "zod/v4-mini";
 import { Text } from "./TextSchema";
-import { Id, type Cluster, type Doc } from "./Schema";
+import { Id, type Cluster, type Doc } from "./legacy/Schema";
 import { SerializedChatSession } from "./llm/ChatSchema";
 import type { Transform } from "prosemirror-transform";
 import type { BoundaryCondition } from "./Boundary";

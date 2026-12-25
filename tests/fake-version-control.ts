@@ -1,4 +1,4 @@
-import { id, type Id } from "#lib/Schema.ts";
+import { id, type Id } from "#lib/legacy/Schema.ts";
 import type { Commit, DeltaCommit, RootCommit } from "#lib/Backend.ts";
 import type { HistoryWindow } from "#lib/VersionControl.ts";
 import { Debug } from "#lib/details/Util.ts";

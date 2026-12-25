@@ -1,4 +1,4 @@
-import { Cluster, Doc, ClusterKind, ClusterKinds, parseDOMCluster, type Pointer } from "#lib/Schema.ts";
+import { Cluster, Doc, ClusterKind, ClusterKinds, parseDOMCluster, type Pointer } from "#lib/legacy/Schema.ts";
 import type { Fragment } from "prosemirror-model";
 import type { Transform } from "prosemirror-transform";
 import { CommandResult, type Command, type CommandError } from "../SystemPrompt";

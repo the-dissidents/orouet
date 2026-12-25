@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeDoc } from "#lib/Schema.ts";
+import { makeDoc } from "#lib/legacy/Schema.ts";
 import { DefaultOptions, type TextOptions } from "#lib/TextOptions.ts";
 import { normalizeLegacyImport } from "#lib/LegacyImport.ts";
 

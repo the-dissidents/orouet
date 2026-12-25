@@ -1,6 +1,6 @@
 import { EventHost } from "@the_dissidents/svelte-ui";
 import { Debug, range } from "./details/Util";
-import { Doc, Id, id, makeBlock, makeCluster, makeDoc, PaneSchema, type Cluster } from "./Schema";
+import { Doc, Id, id, makeBlock, makeCluster, makeDoc, PaneSchema, type Cluster } from "./legacy/Schema";
 import { VcsBackend, type Commit, type DeltaCommit, type Docs, type StepsJson, type Transforms, type VcsSnapshot } from "./Backend";
 import { Step, Transform } from "prosemirror-transform";
 import { DefaultOptions } from "./TextOptions";

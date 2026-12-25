@@ -3,7 +3,7 @@
   import { ButtonStrip, Resizer, StripItem, StripRadioItem, Tooltip } from '@the_dissidents/svelte-ui';
 
   import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
-  import { Block, Cluster, columnPosition } from '#lib/Schema.ts';
+  import { Block, Cluster, columnPosition } from '#lib/legacy/Schema.ts';
   import { Backend } from '#lib/Backend.ts';
 
   import { Memorized } from '#lib/details/Memorized.svelte.ts';

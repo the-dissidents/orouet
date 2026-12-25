@@ -1,5 +1,5 @@
 import { Fragment, Mark, Node, ResolvedPos, Schema } from "prosemirror-model";
-import type { TypedNode } from "./details/TypedNode";
+import type { TypedNode } from "../details/TypedNode";
 import * as z from "zod/v4-mini";
 
 export type IdBaseType = string;

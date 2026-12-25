@@ -15,7 +15,7 @@
   import BoundarySelect from "./BoundarySelect.svelte";
   import { Memorized } from "#lib/details/Memorized.svelte.ts";
   import { BoundaryCondition } from "#lib/Boundary.ts";
-  import type { Id } from "#lib/Schema.ts";
+  import type { Id } from "#lib/legacy/Schema.ts";
   import { Menu } from "@tauri-apps/api/menu";
   import { onDestroy, onMount } from "svelte";
 

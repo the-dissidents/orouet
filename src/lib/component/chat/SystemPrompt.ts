@@ -1,7 +1,7 @@
 import type { DocumentContext, LocaleId } from "#lib/DocumentContext.svelte.ts";
 import { getInterlacedRepresentation } from "#lib/component/chat/DocRepresentation.ts";
 import { getLocale } from "#lib/I18n.ts";
-import { ClusterKinds } from "#lib/Schema.ts";
+import { ClusterKinds } from "#lib/legacy/Schema.ts";
 import { Transform } from "prosemirror-transform";
 import type { Transforms } from "#lib/Backend.ts";
 import { replaceClusterCommand } from "./commands/ReplaceClusters";

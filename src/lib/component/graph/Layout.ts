@@ -1,5 +1,5 @@
 import { Debug } from "#lib/details/Util.ts";
-import type { Id } from "#lib/Schema.ts";
+import type { Id } from "#lib/legacy/Schema.ts";
 import type { Commit } from "#lib/Backend.ts";
 import type { HistoryWindow } from "#lib/VersionControl.ts";
 

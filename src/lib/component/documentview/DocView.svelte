@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-  import { Cluster, PaneSchema, type Doc } from "#lib/Schema.ts";
+  import { Cluster, PaneSchema, type Doc } from "#lib/legacy/Schema.ts";
   import { createNodeView } from "#lib/details/NodeView.svelte.ts";
   import { Debug } from "#lib/details/Util.ts";
 

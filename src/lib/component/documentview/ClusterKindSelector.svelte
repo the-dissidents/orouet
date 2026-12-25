@@ -4,7 +4,7 @@
   import { unbindEvents } from "@the_dissidents/svelte-ui";
   import { FeatherIcon, Heading1Icon, Heading2Icon, Heading3Icon, Heading4Icon, Heading5Icon, Heading6Icon, MegaphoneIcon, QuoteIcon, SpotlightIcon, TextAlignStartIcon } from "@lucide/svelte";
   import { Menu } from "@tauri-apps/api/menu";
-  import { Cluster, ClusterKind, ClusterKindCategories, ClusterKinds } from "#lib/Schema.ts";
+  import { Cluster, ClusterKind, ClusterKindCategories, ClusterKinds } from "#lib/legacy/Schema.ts";
   import { Transform } from "prosemirror-transform";
   import { _ } from "svelte-i18n";
 

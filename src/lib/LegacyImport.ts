@@ -1,5 +1,5 @@
 import * as z from "zod/v4-mini";
-import { Id, PaneSchema } from "./Schema";
+import { Id, PaneSchema } from "./legacy/Schema";
 import { Text } from "./TextSchema";
 import { Step } from "prosemirror-transform";
 import { SerializedChatSession } from "./llm/ChatSchema";

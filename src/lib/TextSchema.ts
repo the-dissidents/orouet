@@ -1,5 +1,5 @@
 import * as z from "zod/v4-mini";
-import { Doc } from "./Schema";
+import { Doc } from "./legacy/Schema";
 import { TextOptions } from "./TextOptions";
 import { LanguageCodes, type LanguageCode } from "../data/LocaleData";
 
