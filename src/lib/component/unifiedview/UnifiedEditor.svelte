@@ -293,6 +293,21 @@
   :global(.cluster-row[data-kind="poetry"] [data-block]) {
     text-indent: 2em hanging each-line;
   }
+  :global(.cluster-row[data-kind="blockquote"] [data-block]) {
+    margin-left: 0.3em;
+    padding-left: 0.8em;
+    border-left: 3px solid rgba(128, 128, 128, 0.4);
+  }
+
+  :global(.ProseMirror-search-match),
+  :global(.ProseMirror-active-search-match) {
+    border-radius: 2px;
+    @include colors(--color, uchu.$red-3, uchu.$red-3);
+    box-shadow: 0 0 0 1px var(--color);
+  }
+  :global(.ProseMirror-active-search-match) {
+    @include colors(background-color, uchu.$pink-2, uchu.$red-7);
+  }
 
   :global(.container-view[data-container-type="blockquote"] .side-surface) {
     margin-left: 0.3em;

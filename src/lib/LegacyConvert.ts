@@ -1,4 +1,4 @@
-import { makeBlock, makeCluster, makeDoc, PaneSchema, type Block, type Cluster, type ClusterKind, type Doc } from "./Schema";
+import { id, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, type Block, type BlockNode, type Cluster, type ClusterKind, type Container, type Doc } from "./Schema";
 import type { Block as LegacyBlock, Cluster as LegacyCluster, Doc as LegacyDoc } from "./legacy/Schema";
 
 export type LegacyConversionResult = {
@@ -58,4 +58,40 @@ export function convertLegacyDocument(source: LegacyDoc, target: LegacyDoc): Leg
     }
 
     return { doc: makeDoc(children), warnings };
+}
+
+
+export type LegacyTreeNormalization = {
+    doc: Doc;
+    warnings: string[];
+};
+
+/** Upgrade legacy flat structures that map cleanly onto the unified tree. */
+export function normalizeLegacyTree(doc: Doc): LegacyTreeNormalization {
+    const warnings: string[] = [];
+
+    const normalizeNode = (node: BlockNode): BlockNode => {
+        if (isCluster(node)) {
+            if (node.attrs.kind !== 'blockquote') return node;
+            const inner = makeCluster(
+                node.child(0).children as Block[],
+                node.child(1).children as Block[],
+                'text',
+                node.attrs.id,
+            );
+            warnings.push(`wrapped legacy blockquote cluster ${node.attrs.id} in a blockquote container`);
+            return makeContainer('blockquote', [inner], id<Container>());
+        }
+        if (!isContainer(node)) return node;
+        return makeContainer(
+            node.attrs.type,
+            node.children.map((child) => normalizeNode(child as BlockNode)),
+            node.attrs.id,
+        );
+    };
+
+    return {
+        doc: makeDoc(doc.children.map((child) => normalizeNode(child as BlockNode))),
+        warnings,
+    };
 }
