@@ -27,10 +27,13 @@ fn parent_of(conn: &Connection, seq: i64) -> Result<Parent, String> {
     })
 }
 
-fn steps(
-    conn: &Connection,
-    seq: i64,
-) -> Result<(Option<Value>, Option<Value>, Option<Value>), String> {
+struct CommitSteps {
+    source: Option<Value>,
+    target: Option<Value>,
+    doc: Option<Value>,
+}
+
+fn steps(conn: &Connection, seq: i64) -> Result<CommitSteps, String> {
     let (source, target, doc): (Option<String>, Option<String>, Option<String>) = conn
         .query_row(
             "SELECT source_steps, target_steps, doc_steps FROM commits WHERE seq = ?1",
@@ -38,11 +41,11 @@ fn steps(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|e| e.to_string())?;
-    Ok((
-        source.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
-        target.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
-        doc.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
-    ))
+    Ok(CommitSteps {
+        source: source.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+        target: target.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+        doc: doc.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+    })
 }
 
 pub(super) fn plan_path(
@@ -117,13 +120,13 @@ pub(super) fn plan_path(
     let mut result = Vec::with_capacity(backward.len() + forward_rev.len());
     for (direction, seqs) in [("backward", backward), ("forward", forward_rev)] {
         for seq in seqs {
-            let (source, target, doc) = steps(conn, seq)?;
+            let steps = steps(conn, seq)?;
             result.push(PathSegment {
                 id: seq.to_string(),
                 direction: direction.into(),
-                source,
-                target,
-                doc,
+                source: steps.source,
+                target: steps.target,
+                doc: steps.doc,
             });
         }
     }
