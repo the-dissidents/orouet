@@ -11,11 +11,12 @@
   import type { UnifiedDocumentContext } from "#lib/UnifiedDocumentContext.svelte.ts";
   import { enclosingSide, isCluster, PaneSchema, type Doc } from "#lib/Schema.ts";
   import { placeholder } from "#lib/component/documentview/Placeholder.ts";
-  import { createUnifiedNodeView } from "./nodeView";
+  import { createUnifiedNodeView } from "./nodeView.svelte.ts";
   import UnifiedClusterView from "./UnifiedClusterView.svelte";
   import UnifiedContainerView from "./UnifiedContainerView.svelte";
   import UnifiedSideView from "./UnifiedSideView.svelte";
   import UnifiedBlockView from "./UnifiedBlockView.svelte";
+  import { unifiedPasteHandler } from "./PasteHandler.ts";
   import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, keyword, nodeNavDown, nodeNavUp, outdentSelected, redo, selectAllInSide, selectParentNode, shiftEnterKey, undo } from "./commands";
 
   interface Props {
@@ -121,6 +122,7 @@
           keymap(baseKeymap),
           placeholder(PaneSchema.nodes.block, () => $_('placeholderText')),
           search(),
+          unifiedPasteHandler,
         ],
       }),
       nodeViews: {
