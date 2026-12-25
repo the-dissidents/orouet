@@ -64,7 +64,7 @@
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
-    align-items: center;
+    align-items: start;
     min-height: 1.2em;
   }
 
@@ -72,13 +72,14 @@
     grid-column: 1;
     display: flex;
     justify-content: flex-end;
+    align-items: flex-start;
     padding: 2px 4px 0 0;
     user-select: none;
   }
 
   .gutter-button {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     padding: 2px;
     background: transparent;
