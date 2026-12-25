@@ -16,7 +16,7 @@
   import UnifiedContainerView from "./UnifiedContainerView.svelte";
   import UnifiedSideView from "./UnifiedSideView.svelte";
   import UnifiedBlockView from "./UnifiedBlockView.svelte";
-  import { backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, keyword, redo, selectAllInSide, shiftEnterKey, undo } from "./commands";
+  import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, keyword, nodeNavDown, nodeNavUp, outdentSelected, redo, selectAllInSide, selectParentNode, shiftEnterKey, undo } from "./commands";
 
   interface Props {
     context: UnifiedDocumentContext;
@@ -101,6 +101,17 @@
             "Backspace": backspaceKey,
             "ArrowLeft": gotoPrevBlockIfAtStart,
             "ArrowRight": gotoNextBlockIfAtEnd,
+            "ArrowUp": nodeNavUp,
+            "ArrowDown": nodeNavDown,
+            "Alt-ArrowUp": altArrowUp,
+            "Alt-ArrowDown": altArrowDown,
+            "Alt-Enter": altEnterKey,
+            "Alt-Backspace": altBackspaceKey,
+            "Escape": selectParentNode,
+            "Tab": indentSelected,
+            "Shift-Tab": outdentSelected,
+            "Mod-Alt-ArrowLeft": jumpToOtherSide,
+            "Mod-Alt-ArrowRight": jumpToOtherSide,
             "Mod-a": selectAllInSide,
             "Mod-z": undo(dc),
             "Mod-y": redo(dc),
@@ -190,6 +201,11 @@
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
+  }
+
+  :global(.unified-node-root.ProseMirror-selectednode) {
+    @include colors(background-color, uchu.$pink-2, uchu.$pink-9);
+    outline: 1px solid var(--accent1-border-light);
   }
 
   :global(.unified-node-root.side-root) {
