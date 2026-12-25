@@ -392,3 +392,30 @@ fn unified_document_round_trip_and_path() {
     assert_eq!(snapshot.current_commit, "2");
     assert_eq!(snapshot.doc.as_ref(), Some(&doc2));
 }
+
+
+#[test]
+fn convert_legacy_document_to_unified() {
+    let mut document = VcsDocument::create(
+        None,
+        &serde_json::json!({ "content": { "type": "doc", "content": [] } }),
+        &serde_json::json!({ "content": { "type": "doc", "content": [] } }),
+        &serde_json::json!([]),
+    )
+    .unwrap();
+    assert_eq!(document.snapshot().unwrap().format, 1);
+
+    let doc = serde_json::json!({
+        "content": { "type": "doc", "content": [] },
+        "source": {},
+        "target": {}
+    });
+    document
+        .convert_to_unified(&doc, &serde_json::json!([]))
+        .unwrap();
+    let snapshot = document.snapshot().unwrap();
+    assert_eq!(snapshot.format, 2);
+    assert_eq!(snapshot.doc.as_ref(), Some(&doc));
+    assert_eq!(snapshot.initial_commit, snapshot.current_commit);
+    assert!(document.convert_to_unified(&doc, &serde_json::json!([])).is_err());
+}

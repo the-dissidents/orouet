@@ -241,6 +241,14 @@ export const VcsBackend = {
         return z.decode(VcsUnifiedSnapshot, data);
     },
 
+    async convertToUnified(doc: UnifiedDocument, chats: SerializedChatSession[]) {
+        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_convert_to_unified', {
+            doc: z.encode(UnifiedDocument, doc),
+            chats,
+        });
+        return z.decode(VcsUnifiedSnapshot, data);
+    },
+
     async importLegacy(document: VcsImportDocument) {
         const decoded = z.decode(VcsImportDocument, document);
         const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_import', {

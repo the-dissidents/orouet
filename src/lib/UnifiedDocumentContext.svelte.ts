@@ -65,7 +65,25 @@ export class UnifiedDocumentContext {
     }
 
     static async open(path: string) {
-        return await UnifiedDocumentContext.#fromSnapshot(await VcsBackend.openUnified(path));
+        let snapshot: VcsUnifiedSnapshot;
+        try {
+            snapshot = await VcsBackend.openUnified(path);
+        } catch {
+            snapshot = await UnifiedDocumentContext.#convertLegacyOpen(path);
+        }
+        return await UnifiedDocumentContext.#fromSnapshot(snapshot);
+    }
+
+    static async #convertLegacyOpen(path: string) {
+        const legacy = await VcsBackend.open(path);
+        const converted = convertLegacyDocument(legacy.source.content, legacy.target.content);
+        for (const warning of converted.warnings) console.warn(warning);
+        const unified: UnifiedDocument = {
+            content: converted.doc,
+            source: { language: legacy.source.language, options: legacy.source.options },
+            target: { language: legacy.target.language, options: legacy.target.options },
+        };
+        return await VcsBackend.convertToUnified(unified, legacy.chats);
     }
 
     static async createDemo(clusters: string[]) {

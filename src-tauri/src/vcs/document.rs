@@ -316,6 +316,40 @@ impl VcsDocument {
         Ok(())
     }
 
+    pub fn convert_to_unified(&mut self, doc: &Value, chats: &Value) -> Result<(), String> {
+        let format: i64 = self
+            .conn
+            .query_row("SELECT format FROM document LIMIT 1", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if format == 2 {
+            return Err("document is already in the unified format".into());
+        }
+        let timestamp = now_ms();
+        self.conn
+            .execute("DELETE FROM commits", [])
+            .map_err(|e| e.to_string())?;
+        let _ = self
+            .conn
+            .execute("DELETE FROM sqlite_sequence WHERE name = 'commits'", []);
+        let root = insert_root(&self.conn, timestamp).map_err(|e| e.to_string())?;
+        self.conn
+            .execute(
+                "UPDATE document SET
+                     format = 2, initial_commit = ?1, current_commit = ?1,
+                     checkpoint_commit = ?1, source_json = 'null', target_json = 'null',
+                     doc_json = ?2, chats_json = ?3, updated_at = ?4",
+                params![
+                    root,
+                    serde_json::to_string(doc).unwrap_or_else(|_| "null".into()),
+                    serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
+                    timestamp
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        self.initial_commit = root;
+        Ok(())
+    }
+
     pub fn save_checkpoint_unified(
         &self,
         current_commit: &str,

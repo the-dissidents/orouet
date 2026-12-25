@@ -22,6 +22,7 @@ pub fn run() {
             vcs::vcs_create_unified,
             vcs::vcs_open,
             vcs::vcs_import,
+            vcs::vcs_convert_to_unified,
             vcs::vcs_append,
             vcs::vcs_update_attrs,
             vcs::vcs_set_current,

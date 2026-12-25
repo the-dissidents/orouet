@@ -79,6 +79,21 @@ pub fn vcs_open(state: State<'_, VcsState>, path: &str) -> Result<OpenSnapshot, 
 
 #[tauri::command(async)]
 #[allow(clippy::needless_pass_by_value)]
+pub fn vcs_convert_to_unified(
+    state: State<'_, VcsState>,
+    doc: Value,
+    chats: Value,
+) -> Result<OpenSnapshot, String> {
+    let mut guard = state.open.lock().map_err(|_| "VCS state poisoned")?;
+    let document = guard
+        .as_mut()
+        .ok_or_else(|| "no document is open".to_string())?;
+    document.convert_to_unified(&doc, &chats)?;
+    document.snapshot()
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
 pub fn vcs_import(
     state: State<'_, VcsState>,
     document: ImportDocument,
