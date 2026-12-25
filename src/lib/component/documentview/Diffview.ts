@@ -33,13 +33,13 @@ export const diffVisualization = (initialMarkers: VisualMarker[]) => {
                     case 'update_marks':
                         return {
                             ...marker,
-                            startIndex: mapping.map(marker.index, 1),
+                            index: mapping.map(marker.index, 1),
                             endIndex: mapping.map(marker.endIndex, -1)
                         };
                     case 'replace_text':
                         return {
                             ...marker,
-                            startIndex: mapping.map(marker.index, 1),
+                            index: mapping.map(marker.index, 1),
                             endIndex: mapping.map(marker.endIndex, -1)
                         };
                     default:

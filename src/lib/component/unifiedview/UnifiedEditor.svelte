@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { EditorState, NodeSelection, Plugin } from "prosemirror-state";
   import { EditorView } from "prosemirror-view";
   import { keymap } from "prosemirror-keymap";
@@ -16,6 +16,9 @@
   import UnifiedContainerView from "./UnifiedContainerView.svelte";
   import UnifiedSideView from "./UnifiedSideView.svelte";
   import UnifiedBlockView from "./UnifiedBlockView.svelte";
+  import { DebouncedTask } from "#lib/details/DebouncedTask.ts";
+  import { computeDiff, generateMarkers, linearize, type LinearizationOptions, type VisualMarker } from "#lib/details/Richdiff.ts";
+  import { diffPluginKey, diffVisualization } from "#lib/component/documentview/Diffview.ts";
   import { unifiedPasteHandler } from "./PasteHandler.ts";
   import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, keyword, nodeNavDown, nodeNavUp, outdentSelected, redo, selectAllInSide, selectParentNode, shiftEnterKey, undo } from "./commands";
 
@@ -31,6 +34,9 @@
   let wrapper: HTMLElement | undefined = $state();
   let editorHost: HTMLElement | undefined = $state();
   let editorView: EditorView | undefined;
+  let editorReady = $state(false);
+  let diffTask: DebouncedTask<[]> | undefined;
+  let diffGeneration = 0;
   let containerWidth = $state(0);
   let sourceFraction = $state(0.5);
   const me = {};
@@ -38,6 +44,37 @@
   const usableWidth = $derived(Math.max(0, containerWidth - GUTTER_WIDTH - DIVIDER_WIDTH));
   const sourceWidth = $derived(Math.max(100, usableWidth * sourceFraction));
   const resizerLeft = $derived(GUTTER_WIDTH + sourceWidth + DIVIDER_WIDTH / 2);
+
+  async function applyDiff() {
+    if (!editorView) return;
+    const generation = ++diffGeneration;
+    const cid = dc.currentDiffCommit;
+    const currentDoc = editorView.state.doc;
+    let markers: VisualMarker[] = [];
+    if (cid) {
+      try {
+        const originalDoc = await dc.getDocAtCommit(cid);
+        if (generation !== diffGeneration || !editorView || editorView.state.doc !== currentDoc) return;
+        const opts: LinearizationOptions = { skipRootBoundary: true };
+        markers = generateMarkers(computeDiff(
+          linearize(originalDoc, opts),
+          linearize(currentDoc, opts),
+        ));
+      } catch (error) {
+        console.warn('failed to compute document diff', error);
+        markers = [];
+      }
+    }
+    if (generation !== diffGeneration || !editorView) return;
+    editorView.dispatch(editorView.state.tr.setMeta(diffPluginKey, markers));
+  }
+
+  $effect(() => {
+    dc.currentDiffCommit;
+    dc.content;
+    if (!editorReady) return;
+    untrack(() => diffTask?.request());
+  });
 
   function startResize(event: PointerEvent) {
     event.preventDefault();
@@ -116,6 +153,8 @@
     if (!editorHost) return;
     if (!dc.content) return;
 
+    diffTask = new DebouncedTask(() => void applyDiff(), 250);
+
     dc.onTransform.bind(me, (_, transform) => {
       if (!editorView) return;
       const tr = editorView.state.tr.setMeta('is_system', true);
@@ -156,6 +195,7 @@
           placeholder(PaneSchema.nodes.block, () => $_('placeholderText')),
           search(),
           unifiedPasteHandler,
+          diffVisualization([]),
         ],
       }),
       nodeViews: {
@@ -169,8 +209,14 @@
       attributes: { spellcheck: 'false' },
     });
     updateCurrentCluster(editorView.state);
+    editorReady = true;
+    diffTask.request();
 
     return () => {
+      editorReady = false;
+      diffGeneration++;
+      diffTask?.cancel();
+      diffTask = undefined;
       unbindEvents(me);
       editorView?.destroy();
       editorView = undefined;
@@ -402,6 +448,41 @@
   :global(.ProseMirror-active-search-match) {
     @include colors(background-color, uchu.$pink-2, uchu.$red-7);
   }
+
+  :global([data-block] .diff.insert) {
+    @include colors(color, uchu.$blue-9, uchu.$blue-2);
+    @include colors(background-color, uchu.$blue-1, uchu.$blue-9);
+  }
+  :global([data-block] .diff.delete) {
+    @include colorvars(color, disabled-text);
+    text-decoration: line-through;
+    @include colors(background-color, uchu.$gray-2, uchu.$gray-9);
+  }
+  :global([data-block] .diff.insert.replace) {
+    border-left: 0.75px solid;
+    padding-left: 2px;
+    @include colors(border-color, gray, gray);
+  }
+  :global([data-block] .diff.delete.replace) {
+    border-right: 0.75px solid;
+    padding-right: 2px;
+    @include colors(border-color, gray, gray);
+  }
+  :global([data-block] .diff.update-marks) {
+    text-decoration: dashed underline darkgreen;
+    @include colors(text-decoration-color, uchu.$green-9, uchu.$green-3);
+    text-underline-offset: 0.15em;
+  }
+  :global(.diff.block-insert),
+  :global(.diff.block-delete) {
+    display: inline-block;
+    width: 0;
+    height: 1.1em;
+    margin-inline: 0.15em;
+    vertical-align: middle;
+  }
+  :global(.diff.block-insert) { border-left: 2px solid seagreen; }
+  :global(.diff.block-delete) { border-left: 2px solid firebrick; }
 
   :global(.container-view[data-container-type="blockquote"] .side-surface) {
     margin-left: 0.3em;
