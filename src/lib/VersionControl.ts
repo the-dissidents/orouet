@@ -3,6 +3,10 @@ import type { Id } from "./legacy/Schema";
 import { VcsBackend, type Commit, type DeltaCommit, type RootCommit, type VcsCommit, type VcsCommitAttrs, type VcsNewCommit, type VcsPathSegment, type VcsSnapshot } from "./Backend";
 import type { BoundaryCondition } from "./Boundary";
 
+type VcsSnapshotInfo = Pick<VcsSnapshot,
+    'docId' | 'initialCommit' | 'latestCommit' | 'currentCommit' | 'checkpointCommit' | 'nextSeq' | 'commitCount'
+> & { path?: string | null };
+
 const HISTORY_PAGE = 256;
 const CACHE_LIMIT = 4096;
 const WRITE_DEBOUNCE_MS = 150;
@@ -138,7 +142,7 @@ export class SqliteVersionControl implements VersionControl {
     #timer: ReturnType<typeof setTimeout> | undefined;
     #error: unknown;
 
-    constructor(snapshot: VcsSnapshot) {
+    constructor(snapshot: VcsSnapshotInfo) {
         this.docId = snapshot.docId;
         this.initialCommit = snapshot.initialCommit;
         this.#latest = snapshot.latestCommit;

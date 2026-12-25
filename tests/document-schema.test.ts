@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod/v4-mini";
 import { Node as PMNode } from "prosemirror-model";
+import { UnifiedDocument } from "#lib/UnifiedDocument.ts";
+import { DefaultOptions } from "#lib/TextOptions.ts";
 import { PaneSchema, canContain, documentNodes, findNodeById, findNodeByIdPrefix, id, isCluster, makeBlock, makeCluster, makeContainer, makeDoc, validateDocument, type Block, type Container, type Doc } from "#lib/Schema.ts";
 
 function textBlock(text: string): Block {
@@ -83,5 +86,18 @@ describe("unified document schema", () => {
             expect(c.child(0).childCount).toBe(1);
             expect(c.child(1).childCount).toBe(1);
         }
+    });
+});
+
+describe("UnifiedDocument codec", () => {
+    it("round-trips content and side metadata", () => {
+        const c = cluster("Hello", "你好", 'text');
+        const doc = { content: makeDoc([c]), source: { language: ['en', null, null] as ['en', null, null], options: DefaultOptions.en }, target: { language: ['zh', null, 'CN'] as ['zh', null, 'CN'], options: DefaultOptions.zh } };
+        const encoded = z.encode(UnifiedDocument, doc);
+        expect(encoded.content).toMatchObject({ type: 'doc' });
+        const decoded = z.decode(UnifiedDocument, encoded);
+        expect(decoded.content.eq(doc.content)).toBe(true);
+        expect(decoded.source.language).toEqual(['en', null, null]);
+        expect(decoded.target.language).toEqual(['zh', null, 'CN']);
     });
 });
