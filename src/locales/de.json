@@ -44,5 +44,17 @@
   "sizeAdjustment": "Schriftgrößenanpassung",
   "smallCaps": "Kapitälchen",
   "sperrsatz": "gesperrt",
-  "underline": "unterstrichen"
+  "underline": "unterstrichen",
+  "containertype": {
+    "section": "Abschnitt",
+    "blockquote": "Zitat",
+    "dialogue": "Dialog",
+    "list": "Liste",
+    "list_item": "Listeneintrag",
+    "notes": "Anmerkungen",
+    "note_item": "Anmerkung"
+  },
+  "nodeaction": {
+    "select": "ganzen Knoten auswählen"
+  }
 }

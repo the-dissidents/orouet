@@ -129,5 +129,17 @@
     "selection-length": "选中长度："
   },
   "target": "译文",
-  "underline": "下划线"
+  "underline": "下划线",
+  "containertype": {
+    "section": "节",
+    "blockquote": "引文",
+    "dialogue": "对话",
+    "list": "列表",
+    "list_item": "列表项",
+    "notes": "注释",
+    "note_item": "注释项"
+  },
+  "nodeaction": {
+    "select": "选择整个节点"
+  }
 }

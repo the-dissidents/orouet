@@ -273,6 +273,34 @@ export function canContain(parent: Doc | Container, child: BlockNode): boolean {
     return true;
 }
 
+export function enclosingCluster(doc: Doc, pos: number): Cluster | null {
+    const $pos = doc.resolve(pos);
+    for (let depth = $pos.depth; depth > 0; depth--) {
+        const node = $pos.node(depth);
+        if (isCluster(node)) return node;
+    }
+    return null;
+}
+
+export function enclosingSide(doc: Doc, pos: number): Side | null {
+    const $pos = doc.resolve(pos);
+    for (let depth = $pos.depth; depth > 0; depth--) {
+        const node = $pos.node(depth);
+        if (node.type === PaneSchema.nodes.source) return 'source';
+        if (node.type === PaneSchema.nodes.target) return 'target';
+    }
+    return null;
+}
+
+export function containerAncestorCount(doc: Doc, pos: number): number {
+    const $pos = doc.resolve(Math.min(pos + 1, doc.content.size));
+    let count = 0;
+    for (let depth = 1; depth <= $pos.depth; depth++) {
+        if (isContainer($pos.node(depth))) count++;
+    }
+    return count;
+}
+
 export type StructureError = {
     code: 'duplicate-id'
         | 'missing-id'

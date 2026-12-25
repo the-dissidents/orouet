@@ -129,5 +129,17 @@
     "selection-length": "selection length:"
   },
   "target": "target",
-  "underline": "underline"
+  "underline": "underline",
+  "containertype": {
+    "section": "section",
+    "blockquote": "blockquote",
+    "dialogue": "dialogue",
+    "list": "list",
+    "list_item": "list item",
+    "notes": "notes",
+    "note_item": "note item"
+  },
+  "nodeaction": {
+    "select": "select whole node"
+  }
 }
