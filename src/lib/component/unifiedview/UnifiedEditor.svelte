@@ -25,9 +25,42 @@
 
   const { context: dc }: Props = $props();
 
+  const GUTTER_WIDTH = 42;
+  const DIVIDER_WIDTH = 1;
+
+  let wrapper: HTMLElement | undefined = $state();
   let editorHost: HTMLElement | undefined = $state();
   let editorView: EditorView | undefined;
+  let containerWidth = $state(0);
+  let sourceFraction = $state(0.5);
   const me = {};
+
+  const usableWidth = $derived(Math.max(0, containerWidth - GUTTER_WIDTH - DIVIDER_WIDTH));
+  const sourceWidth = $derived(Math.max(100, usableWidth * sourceFraction));
+  const resizerLeft = $derived(GUTTER_WIDTH + sourceWidth + DIVIDER_WIDTH / 2);
+
+  function startResize(event: PointerEvent) {
+    event.preventDefault();
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    const rect = wrapper?.getBoundingClientRect();
+    if (!rect) return;
+    const usable = Math.max(1, containerWidth - GUTTER_WIDTH - DIVIDER_WIDTH);
+
+    const onMove = (ev: PointerEvent) => {
+      const next = (ev.clientX - rect.left - GUTTER_WIDTH) / usable;
+      sourceFraction = Math.min(0.85, Math.max(0.15, next));
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  }
 
   const isolation = new Plugin({
     filterTransaction(tr) {
@@ -158,11 +191,20 @@
   }
 </script>
 
-<div class="container">
+<div class="unified-editor" bind:this={wrapper}>
+  <div class="container" bind:clientWidth={containerWidth}>
+    <div
+      class="editor-host"
+      bind:this={editorHost}
+      style="--source-width: {sourceWidth}px;"
+    ></div>
+  </div>
   <div
-    class="editor-host"
-    bind:this={editorHost}
-    style="--gutter-width: 42px; --divider-width: 1px; --source-fr: 1fr; --target-fr: 1fr;"
+    class="resizer"
+    role="separator"
+    aria-orientation="vertical"
+    style="left: {resizerLeft}px;"
+    onpointerdown={startResize}
   ></div>
 </div>
 
@@ -173,25 +215,77 @@
   $gutter-width: 42px;
   $divider-width: 1px;
 
-  .container {
+  .unified-editor {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
     width: 100%;
     height: 100%;
     min-width: 0;
+    min-height: 0;
+  }
+
+  .container {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
   }
 
   .editor-host {
+    flex: 1 1 auto;
+    min-height: 100%;
     outline: none;
   }
 
-  :global(.ProseMirror) {
+  .resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 20;
+    width: 9px;
+    margin-left: -4px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 4px;
+      width: 1px;
+      background-color: rgba(128, 128, 128, 0.3);
+      transition: width 120ms, background-color 120ms;
+    }
+
+    &:hover::before {
+      left: 3px;
+      width: 3px;
+      background-color: var(--accent1-border);
+    }
+  }
+
+  :global(.ProseMirror.ProseMirror.ProseMirror) {
     display: grid;
-    grid-template-columns: $gutter-width minmax(0, var(--source-fr)) $divider-width minmax(0, var(--target-fr));
+    grid-template-columns: $gutter-width var(--source-width, 1fr) $divider-width minmax(0, 1fr);
     align-items: start;
+    margin: 0;
+    padding: 0 0 4em;
+    border: none;
+    outline: none;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
     white-space: pre-wrap;
     font-size: 20px;
-    padding-bottom: 4em;
+    line-height: normal;
 
     & ::selection {
       @include colors(background-color, pink, palevioletred);
@@ -222,12 +316,12 @@
   :global(.unified-node-root.target-root) {
     grid-column: 4;
     padding-left: 12px;
-    border-left: 1px solid rgba(128, 128, 128, 0.25);
   }
 
   :global(.side-surface) {
     padding-left: calc(var(--depth, 0) * 1em);
     font-family: 'Text', 'Times New Roman', 'Text-Chinese', serif;
+    font-size: 20px;
     font-weight: 400;
     text-autospace: normal;
     line-height: normal;
@@ -355,8 +449,6 @@
     }
   }
 
-  :global(.side-surface) {
-    @include emphasisStyle(data-em, em);
-    @include emphasisStyle(data-strong, strong);
-  }
+  @include emphasisStyle(data-em, em);
+  @include emphasisStyle(data-strong, strong);
 </style>
