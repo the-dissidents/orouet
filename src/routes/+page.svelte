@@ -1,18 +1,18 @@
 <script lang="ts">
-  import { TextInitialIcon, GitGraphIcon, MessagesSquareIcon, FlaskConicalIcon, SearchIcon } from '@lucide/svelte';
+  import { TextInitialIcon, GitGraphIcon, FlaskConicalIcon, SearchIcon } from '@lucide/svelte';
   import { ButtonStrip, Resizer, StripItem, StripRadioItem, Tooltip } from '@the_dissidents/svelte-ui';
 
-  import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
-  import { Block, Cluster, columnPosition } from '#lib/legacy/Schema.ts';
+  import { UnifiedDocumentContext } from '#lib/UnifiedDocumentContext.svelte.ts';
+  import { documentNodes, enclosingCluster, enclosingSide, isBlock, isCluster, PaneSchema } from '#lib/Schema.ts';
   import { Backend } from '#lib/Backend.ts';
+  import type { Selection } from 'prosemirror-state';
 
   import { Memorized } from '#lib/details/Memorized.svelte.ts';
 
-  import Editor from '#lib/component/documentview/Editor.svelte';
+  import Editor from '#lib/component/unifiedview/UnifiedEditor.svelte';
   import DisplayOptions from '#lib/component/DisplayOptions.svelte';
   import CommitGraph from '#lib/component/graph/CommitGraph.svelte';
   import LocaleSelect from '#lib/component/LocaleSelect.svelte';
-  import ChatPanel from '#lib/component/chat/ChatPanel.svelte';
 
   import { _, locales } from 'svelte-i18n';
   import { locale, getTextDirection } from '#lib/I18n.ts';
@@ -34,22 +34,62 @@
   import { wait } from '#lib/details/Util.ts';
 
   import text from '../data/kafka.txt?raw';
-  import { getSystemPrompt, parseFencedCommands } from '#lib/component/chat/SystemPrompt.ts';
   import Search from '#lib/component/Search.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getVersion } from '@tauri-apps/api/app';
 
-  let ctx = $state<DocumentContext>();
+  let ctx = $state<UnifiedDocumentContext>();
 
   let rightPane: HTMLElement | undefined = $state();
-  let page: 'format' | 'graph' | 'chat' | 'test' | 'search' = $state('graph');
+  let page: 'format' | 'graph' | 'test' | 'search' = $state('graph');
 
   let chosen: 'source' | 'target' = $state('source');
   let editor = $state<Editor>();
 
   const rightSize = Memorized.$('right-size', z.string(), '33vw');
   const activeSide = $derived(editor?.activeSide());
-  const selection = $derived(activeSide ? editor!.selection(activeSide) : undefined);
+  const selection = $derived(editor?.selection());
+  const selectionInfo = $derived.by(() => {
+    if (!ctx || !selection) return undefined;
+    return describeSelection(ctx, selection);
+  });
+
+  function describeSelection(dc: UnifiedDocumentContext, sel: Selection) {
+    const doc = dc.content;
+    const head = sel.$head;
+    const cluster = enclosingCluster(doc, sel.from);
+    const clusters = [...documentNodes(doc)].filter((p) => isCluster(p.node));
+    const clusterIndex = cluster
+      ? clusters.findIndex((p) => p.node.attrs.id === cluster.attrs.id)
+      : -1;
+
+    let sideNode = null;
+    let sideDepth = 0;
+    for (let depth = head.depth; depth > 0; depth--) {
+      const node = head.node(depth);
+      if (node.type === PaneSchema.nodes.source || node.type === PaneSchema.nodes.target) {
+        sideNode = node;
+        sideDepth = depth;
+        break;
+      }
+    }
+    const blockIndex = sideNode && head.parent.type === PaneSchema.nodes.block
+      ? head.index(sideDepth)
+      : null;
+    const column = head.parent.type === PaneSchema.nodes.block ? head.parentOffset : null;
+    const selectionLength = sel.from !== sel.to ? doc.textBetween(sel.from, sel.to).length : null;
+
+    return {
+      pos: head.pos,
+      side: enclosingSide(doc, sel.from),
+      clusterIndex,
+      clusterCount: clusters.length,
+      blockIndex,
+      blockCount: sideNode?.childCount ?? null,
+      column,
+      selectionLength,
+    };
+  }
 
   let status = $state('ok');
   let path = $state('');
@@ -62,7 +102,7 @@
       wait(500),
       Memorized.init(),
     ]);
-    ctx = await DocumentContext.createDemo(text.trim().split('\n\n'));
+    ctx = await UnifiedDocumentContext.createDemo(text.trim().split('\n\n'));
     ctx.source.language = ['de', null, null];
   }
 
@@ -122,17 +162,16 @@
     // document's state before replacing the open connection.
     await ctx?.flush();
     if (file.endsWith('.orouet')) {
-      ctx = await DocumentContext.open(file);
+      ctx = await UnifiedDocumentContext.open(file);
     } else {
       // Legacy .orz archives are imported into an in-memory SQLite document;
       // saving with a .orouet path persists them in the new format.
       const data = await Backend.readCompressed(file);
-      ctx = await DocumentContext.importLegacy(JSON.parse(data));
+      ctx = await UnifiedDocumentContext.importLegacy(JSON.parse(data));
     }
     status = $_('msg.opened', { values: { file } });
   }
 
-  let testArea = $state('');
 </script>
 
 <div class="container">
@@ -165,9 +204,6 @@
     <Resizer first={rightPane!} bind:value={$rightSize} reverse vertical useViewportFraction/>
     <div class="pane" bind:this={rightPane}>
       <ButtonStrip bind:selectValue={page} id='pageselector'>
-        <Tooltip text='智能体' position='bottom'>
-          <StripRadioItem value='chat'><MessagesSquareIcon /></StripRadioItem>
-        </Tooltip>
         <Tooltip text='编辑历史' position='bottom'>
           <StripRadioItem value='graph'><GitGraphIcon /></StripRadioItem>
         </Tooltip>
@@ -189,9 +225,6 @@
       <div class="tool" class:show={page == 'search'}>
         <Search context={ctx} {editor} />
       </div>
-      <div class="tool" class:show={page == 'chat'}>
-        <ChatPanel context={ctx} />
-      </div>
       <div class="tool" class:show={page == 'format'}>
         <ButtonStrip bind:selectValue={chosen}>
           <StripRadioItem value='source'>{$_('source')}</StripRadioItem>
@@ -203,17 +236,12 @@
 
         <DisplayOptions bind:value={ctx[chosen].options} />
         <textarea class="code"
-          >{JSON.stringify(ctx[chosen].content.toJSON(), undefined, 2)}</textarea>
+          >{JSON.stringify(ctx.content.toJSON(), undefined, 2)}</textarea>
       </div>
       <div class="tool" class:show={page == 'test'}>
         <button onclick={() => {
           console.log('# commits:', ctx!.commitCount)
         }}>info</button>
-        <button onclick={() => console.log(getSystemPrompt(ctx!))}>system prompt</button>
-        <textarea style="width: 100%; height: 15em" bind:value={testArea}></textarea>
-        <button onclick={() => {
-          console.log(parseFencedCommands(testArea, ctx!));
-        }}>parseFencedCommands</button>
 
         <select bind:value={$locale}>
           {#each $locales as l}
@@ -226,30 +254,31 @@
   </main>
   <footer>
     <div class="grow">{status}</div>
-    {#if selection}
-    {@const { $head: r, from, to } = selection}
-    {@const cluster = Cluster.fromPos(r)}
-
+    {#if selectionInfo}
     <div class="border">
-      <span class="label">IDX:</span> {r.pos}
+      <span class="label">IDX:</span> {selectionInfo.pos}
     </div>
-
-    {#if cluster}
+    {#if selectionInfo.side}
       <div class="border">
-        <span class="label">{$_('status.cluster')}</span>{Cluster.indexFromPos(r)!+1} / {r.node(0).childCount}
+        <span class="label">{$_(selectionInfo.side)}</span>
       </div>
-      {#if cluster.childCount > 1}
-        <div class="border">
-          <span class="label">{$_('status.block')}</span>{Block.indexFromPos(r)!+1} / {cluster.childCount}
-        </div>
-      {/if}
     {/if}
-      <div class={{border: from !== to}}>
-        <span class="label">{$_('status.column')}</span>{columnPosition(r)}
+    {#if selectionInfo.clusterIndex >= 0}
+      <div class="border">
+        <span class="label">{$_('status.cluster')}</span>{selectionInfo.clusterIndex + 1} / {selectionInfo.clusterCount}
       </div>
-      {#if from !== to}
+    {/if}
+    {#if selectionInfo.blockIndex !== null}
+      <div class="border">
+        <span class="label">{$_('status.block')}</span>{selectionInfo.blockIndex + 1} / {selectionInfo.blockCount}
+      </div>
+    {/if}
+      <div class={{border: selectionInfo.selectionLength !== null}}>
+        <span class="label">{$_('status.column')}</span>{selectionInfo.column}
+      </div>
+      {#if selectionInfo.selectionLength !== null}
         <div>
-          <span class="label">{$_('status.selection-length')}</span>{r.doc.textBetween(from, to).length}
+          <span class="label">{$_('status.selection-length')}</span>{selectionInfo.selectionLength}
         </div>
       {/if}
     {/if}

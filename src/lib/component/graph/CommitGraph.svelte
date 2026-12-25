@@ -8,7 +8,7 @@
 
 <script lang="ts">
   import { formatDateTimeList, formatFullDate } from "#lib/details/DateFormat.ts";
-  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
+  import type { UnifiedDocumentContext } from "#lib/UnifiedDocumentContext.svelte.ts";
   import { graphLayout, type EdgeType, type GraphLayout } from "./Layout";
   import type { Commit } from "#lib/Backend.ts";
   import { Collapsible, unbindEvents } from "@the_dissidents/svelte-ui";
@@ -22,7 +22,7 @@
   import { _ } from "svelte-i18n";
 
   const { context }: {
-    context: DocumentContext,
+    context: UnifiedDocumentContext,
   } = $props();
 
   let boundaryReactive = $state(boundary.get());
