@@ -143,6 +143,29 @@ export function isDoc(x: Node): x is Doc {
     return x.type === PaneSchema.nodes.doc;
 }
 
+export const Doc = z.codec(z.unknown(), z.custom<Doc>(), {
+    decode: (value, ctx) => {
+        try {
+            const node = Node.fromJSON(PaneSchema, value);
+            if (isDoc(node)) return node;
+            ctx.issues.push({
+                code: 'invalid_format',
+                format: 'ProseMirror Doc',
+                input: '...',
+            });
+        } catch (error) {
+            ctx.issues.push({
+                code: 'invalid_format',
+                format: 'ProseMirror Doc',
+                input: '...',
+                message: error instanceof Error ? error.message : String(error),
+            });
+        }
+        return z.NEVER;
+    },
+    encode: (node) => node.toJSON(),
+});
+
 export function isSide(x: Node): x is SideNode {
     return x.type === PaneSchema.nodes.source || x.type === PaneSchema.nodes.target;
 }

@@ -47,6 +47,8 @@ pub struct NewCommit {
     pub source: Option<Value>,
     #[serde(default)]
     pub target: Option<Value>,
+    #[serde(default)]
+    pub doc: Option<Value>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -95,6 +97,8 @@ pub struct PathSegment {
     pub source: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Value>,
 }
 
 #[derive(Serialize, Debug)]
@@ -108,8 +112,11 @@ pub struct OpenSnapshot {
     pub checkpoint_commit: String,
     pub next_seq: i64,
     pub commit_count: i64,
+    pub format: i64,
     pub source: Value,
     pub target: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc: Option<Value>,
     pub chats: Value,
 }
 

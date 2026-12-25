@@ -5,7 +5,7 @@ use super::db::{
     ensure_schema, insert_document, insert_root, load_children, load_commit, load_summaries,
     load_summaries_page,
 };
-use super::document::{append_commit_into, import_document_into};
+use super::document::{append_commit_into, import_document_into, VcsDocument};
 use super::model::{
     BoundaryCondition, CommitAttrs, ImportCommit, ImportDocument, NewCommit, VcsCommit,
 };
@@ -307,6 +307,7 @@ fn append_updates_current() {
         },
         source: Some(serde_json::json!({ "steps": [], "invertedSteps": [] })),
         target: None,
+        doc: None,
     };
     let summary = append_commit_into(&conn, first).unwrap();
     assert!(matches!(summary, VcsCommit::Delta { id, .. } if id == "2"));
@@ -320,6 +321,7 @@ fn append_updates_current() {
         },
         source: None,
         target: Some(serde_json::json!({ "steps": [], "invertedSteps": [] })),
+        doc: None,
     };
     let summary = append_commit_into(&conn, second).unwrap();
     assert!(matches!(summary, VcsCommit::Delta { id, .. } if id == "3"));
@@ -347,4 +349,46 @@ fn commit_serializes_as_tagged_union() {
     assert_eq!(value["id"], "2");
     assert_eq!(value["parent"], "1");
     assert_eq!(value["seq"], 2);
+}
+
+
+#[test]
+fn unified_document_round_trip_and_path() {
+    let doc = serde_json::json!({
+        "content": { "type": "doc", "content": [] },
+        "source": {},
+        "target": {}
+    });
+    let document = VcsDocument::create_unified(None, &doc, &serde_json::json!([])).unwrap();
+    let snapshot = document.snapshot().unwrap();
+    assert_eq!(snapshot.format, 2);
+    assert_eq!(snapshot.doc.as_ref(), Some(&doc));
+    assert_eq!(snapshot.initial_commit, "1");
+
+    let doc2 = serde_json::json!({
+        "content": { "type": "doc", "content": [] },
+        "source": {},
+        "target": { "changed": true }
+    });
+    let commit = NewCommit {
+        id: "2".into(),
+        parent: "1".into(),
+        attrs: CommitAttrs {
+            timestamp: 1,
+            ..Default::default()
+        },
+        source: None,
+        target: None,
+        doc: Some(serde_json::json!({ "steps": [], "invertedSteps": [] })),
+    };
+    document.append(commit).unwrap();
+    let path = document.plan_path("1", "2").unwrap();
+    assert_eq!(path.len(), 1);
+    assert!(path[0].doc.is_some());
+    assert!(path[0].source.is_none());
+
+    document.save_checkpoint_unified("2", &doc2, &serde_json::json!([])).unwrap();
+    let snapshot = document.snapshot().unwrap();
+    assert_eq!(snapshot.current_commit, "2");
+    assert_eq!(snapshot.doc.as_ref(), Some(&doc2));
 }

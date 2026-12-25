@@ -33,8 +33,10 @@ pub(super) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
             initial_commit    INTEGER NOT NULL,
             current_commit    INTEGER NOT NULL,
             checkpoint_commit INTEGER NOT NULL,
+            format            INTEGER NOT NULL DEFAULT 1,
             source_json       TEXT NOT NULL,
             target_json       TEXT NOT NULL,
+            doc_json          TEXT,
             chats_json        TEXT NOT NULL DEFAULT '[]',
             created_at        INTEGER NOT NULL,
             updated_at        INTEGER NOT NULL
@@ -50,12 +52,41 @@ pub(super) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
             file_saved       INTEGER NOT NULL DEFAULT 0,
             selection_set    INTEGER NOT NULL DEFAULT 0,
             source_steps     TEXT,
-            target_steps     TEXT
+            target_steps     TEXT,
+            doc_steps        TEXT
         );
 
         CREATE INDEX IF NOT EXISTS commits_parent_idx ON commits(parent_id);
         ",
-    )
+    )?;
+
+    // Existing files predate the unified single-document format.
+    ensure_column(conn, "document", "format", "INTEGER NOT NULL DEFAULT 1")?;
+    ensure_column(conn, "document", "doc_json", "TEXT")?;
+    ensure_column(conn, "commits", "doc_steps", "TEXT")?;
+    Ok(())
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let exists = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .iter()
+        .any(|name| name == column);
+    drop(stmt);
+    if !exists {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn document_exists(conn: &Connection) -> rusqlite::Result<bool> {
@@ -90,6 +121,30 @@ pub(super) fn insert_document(
             initial,
             serde_json::to_string(source).unwrap_or_else(|_| "null".into()),
             serde_json::to_string(target).unwrap_or_else(|_| "null".into()),
+            serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
+            timestamp
+        ],
+    )?;
+    Ok(())
+}
+
+pub(super) fn insert_document_unified(
+    conn: &Connection,
+    id: &str,
+    initial: i64,
+    doc: &Value,
+    chats: &Value,
+    timestamp: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO document
+            (id, initial_commit, current_commit, checkpoint_commit, format,
+             source_json, target_json, doc_json, chats_json, created_at, updated_at)
+         VALUES (?1, ?2, ?2, ?2, 2, 'null', 'null', ?3, ?4, ?5, ?5)",
+        params![
+            id,
+            initial,
+            serde_json::to_string(doc).unwrap_or_else(|_| "null".into()),
             serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
             timestamp
         ],

@@ -1,5 +1,6 @@
 import * as z from "zod/v4-mini";
 import { Text } from "./TextSchema";
+import { UnifiedDocument } from "./UnifiedDocument.ts";
 import { Id, type Cluster, type Doc } from "./legacy/Schema";
 import { SerializedChatSession } from "./llm/ChatSchema";
 import type { Transform } from "prosemirror-transform";
@@ -121,6 +122,22 @@ export const VcsSnapshot = z.object({
 
 export type VcsSnapshot = z.infer<typeof VcsSnapshot>;
 
+export const VcsUnifiedSnapshot = z.object({
+    docId: z.string(),
+    path: z.optional(z.nullable(z.string())),
+    initialCommit: Id<Commit>(),
+    latestCommit: Id<Commit>(),
+    currentCommit: Id<Commit>(),
+    checkpointCommit: Id<Commit>(),
+    nextSeq: z.number(),
+    commitCount: z.number(),
+    format: z.literal(2),
+    doc: UnifiedDocument,
+    chats: z.array(SerializedChatSession),
+});
+
+export type VcsUnifiedSnapshot = z.infer<typeof VcsUnifiedSnapshot>;
+
 export const VcsHistoryPage = z.object({
     summaries: z.array(VcsCommit),
     hasMore: z.boolean(),
@@ -147,6 +164,7 @@ export const VcsPathSegment = z.object({
     direction: z.enum(['forward', 'backward']),
     source: z.optional(StepsJson),
     target: z.optional(StepsJson),
+    doc: z.optional(StepsJson),
 });
 
 export type VcsPathSegment = z.infer<typeof VcsPathSegment>;
@@ -157,6 +175,7 @@ export const VcsNewCommit = z.object({
     attrs: VcsCommitAttrs,
     source: z.optional(StepsJson),
     target: z.optional(StepsJson),
+    doc: z.optional(StepsJson),
 });
 
 export type VcsNewCommit = z.input<typeof VcsNewCommit>;
@@ -199,9 +218,27 @@ export const VcsBackend = {
         return z.decode(VcsSnapshot, data);
     },
 
+    async createUnified(
+        doc: UnifiedDocument,
+        chats: SerializedChatSession[],
+        path?: string,
+    ) {
+        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_create_unified', {
+            path: path ?? null,
+            doc: z.encode(UnifiedDocument, doc),
+            chats,
+        });
+        return z.decode(VcsUnifiedSnapshot, data);
+    },
+
     async open(path: string) {
         const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_open', {path});
         return z.decode(VcsSnapshot, data);
+    },
+
+    async openUnified(path: string) {
+        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_open', {path});
+        return z.decode(VcsUnifiedSnapshot, data);
     },
 
     async importLegacy(document: VcsImportDocument) {
@@ -293,6 +330,20 @@ export const VcsBackend = {
         });
     },
 
+    async saveCheckpointUnified(
+        docId: string,
+        currentCommit: string,
+        doc: UnifiedDocument,
+        chats: SerializedChatSession[],
+    ) {
+        await invoke<void>('vcs_save_checkpoint_unified', {
+            docId,
+            currentCommit,
+            doc: z.encode(UnifiedDocument, doc),
+            chats,
+        });
+    },
+
     async planPath(docId: string, from: string, to: string) {
         const data = await invoke<z.input<typeof VcsPathSegment>[]>('vcs_plan_path', {docId, from, to});
         return z.decode(z.array(VcsPathSegment), data);
@@ -306,6 +357,11 @@ export const VcsBackend = {
     async saveAs(docId: string, path: string) {
         const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_save_as', {docId, path});
         return z.decode(VcsSnapshot, data);
+    },
+
+    async saveAsUnified(docId: string, path: string) {
+        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_save_as', {docId, path});
+        return z.decode(VcsUnifiedSnapshot, data);
     },
 }
 

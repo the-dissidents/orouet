@@ -56,6 +56,20 @@ pub fn vcs_create(
 
 #[tauri::command(async)]
 #[allow(clippy::needless_pass_by_value)]
+pub fn vcs_create_unified(
+    state: State<'_, VcsState>,
+    path: Option<String>,
+    doc: Value,
+    chats: Value,
+) -> Result<OpenSnapshot, String> {
+    let doc = VcsDocument::create_unified(path, &doc, &chats)?;
+    let result = doc.snapshot()?;
+    *state.open.lock().map_err(|_| "VCS state poisoned")? = Some(doc);
+    Ok(result)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
 pub fn vcs_open(state: State<'_, VcsState>, path: &str) -> Result<OpenSnapshot, String> {
     let doc = VcsDocument::open(path)?;
     let result = doc.snapshot()?;
@@ -129,6 +143,22 @@ pub fn vcs_save_checkpoint(
         .as_ref()
         .ok_or_else(|| "no document is open".to_string())?;
     doc.save_checkpoint(current_commit, &source, &target, &chats)
+}
+
+#[tauri::command(async)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn vcs_save_checkpoint_unified(
+    state: State<'_, VcsState>,
+    doc_id: &str,
+    current_commit: &str,
+    doc: Value,
+    chats: Value,
+) -> Result<(), String> {
+    let guard = take_open(&state, doc_id)?;
+    let document = guard
+        .as_ref()
+        .ok_or_else(|| "no document is open".to_string())?;
+    document.save_checkpoint_unified(current_commit, &doc, &chats)
 }
 
 #[tauri::command(async)]

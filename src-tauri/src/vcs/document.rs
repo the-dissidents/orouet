@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 use super::db::{
-    document_exists, ensure_schema, insert_document, insert_root, load_children, load_commit,
-    load_summaries_page, new_id, now_ms,
+    document_exists, ensure_schema, insert_document, insert_document_unified, insert_root,
+    load_children, load_commit, load_summaries_page, new_id, now_ms,
 };
 use super::model::{
     BoundaryCondition, HistoryPage, ImportDocument, NewCommit, OpenSnapshot, PathSegment,
@@ -65,6 +65,40 @@ impl VcsDocument {
         })
     }
 
+    pub fn create_unified(
+        path: Option<String>,
+        doc: &Value,
+        chats: &Value,
+    ) -> Result<Self, String> {
+        let conn = match &path {
+            Some(path) => {
+                if std::path::Path::new(path).exists() {
+                    let existing = Connection::open(path).map_err(|e| e.to_string())?;
+                    ensure_schema(&existing).map_err(|e| e.to_string())?;
+                    if document_exists(&existing).map_err(|e| e.to_string())? {
+                        return Err(format!("{path} already contains a document"));
+                    }
+                }
+                Connection::open(path).map_err(|e| format!("failed to create {path}: {e}"))?
+            }
+            None => Connection::open_in_memory().map_err(|e| e.to_string())?,
+        };
+        ensure_schema(&conn).map_err(|e| e.to_string())?;
+
+        let id = new_id();
+        let timestamp = now_ms();
+        let initial = insert_root(&conn, timestamp).map_err(|e| e.to_string())?;
+        insert_document_unified(&conn, &id, initial, doc, chats, timestamp)
+            .map_err(|e| e.to_string())?;
+
+        Ok(Self {
+            id,
+            path: path.map(PathBuf::from),
+            initial_commit: initial,
+            conn,
+        })
+    }
+
     pub fn open(path: &str) -> Result<Self, String> {
         open_existing(path)
     }
@@ -87,7 +121,8 @@ impl VcsDocument {
         let row = self
             .conn
             .query_row(
-                "SELECT source_json, target_json, chats_json, current_commit, checkpoint_commit
+                "SELECT source_json, target_json, chats_json, current_commit, checkpoint_commit,
+                        format, doc_json
                  FROM document LIMIT 1",
                 [],
                 |r| {
@@ -97,6 +132,8 @@ impl VcsDocument {
                         r.get::<_, String>(2)?,
                         r.get::<_, i64>(3)?,
                         r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                        r.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
@@ -130,8 +167,10 @@ impl VcsDocument {
             checkpoint_commit: row.4.to_string(),
             next_seq,
             commit_count,
+            format: row.5,
             source: parse(&row.0),
             target: parse(&row.1),
+            doc: row.6.as_deref().map(parse),
             chats: parse(&row.2),
         })
     }
@@ -268,6 +307,30 @@ impl VcsDocument {
                 params![
                     serde_json::to_string(source).unwrap_or_else(|_| "null".into()),
                     serde_json::to_string(target).unwrap_or_else(|_| "null".into()),
+                    serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
+                    seq,
+                    now_ms()
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn save_checkpoint_unified(
+        &self,
+        current_commit: &str,
+        doc: &Value,
+        chats: &Value,
+    ) -> Result<(), String> {
+        let seq = parse_seq(current_commit)?;
+        self.conn
+            .execute(
+                "UPDATE document SET
+                     doc_json = ?1, chats_json = ?2,
+                     current_commit = ?3, checkpoint_commit = ?3, updated_at = ?4
+                 WHERE format = 2",
+                params![
+                    serde_json::to_string(doc).unwrap_or_else(|_| "null".into()),
                     serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
                     seq,
                     now_ms()
@@ -462,12 +525,18 @@ pub(super) fn append_commit_into(
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| e.to_string())?;
+    let doc_steps = commit
+        .doc
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     conn.execute(
         "INSERT INTO commits
             (seq, kind, parent_id, timestamp, label, current_cluster,
-             file_saved, selection_set, source_steps, target_steps)
-         VALUES (?1, 'delta', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             file_saved, selection_set, source_steps, target_steps, doc_steps)
+         VALUES (?1, 'delta', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             seq,
             parent,
@@ -477,7 +546,8 @@ pub(super) fn append_commit_into(
             i64::from(commit.attrs.file_saved),
             i64::from(commit.attrs.selection_set),
             source_steps,
-            target_steps
+            target_steps,
+            doc_steps
         ],
     )
     .map_err(|e| e.to_string())?;
