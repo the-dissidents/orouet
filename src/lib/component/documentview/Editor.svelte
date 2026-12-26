@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { EditorState, NodeSelection, Plugin } from "prosemirror-state";
+  import { EditorState, NodeSelection, Plugin, Selection } from "prosemirror-state";
   import { EditorView } from "prosemirror-view";
   import { keymap } from "prosemirror-keymap";
   import { baseKeymap } from "prosemirror-commands";
@@ -35,6 +35,7 @@
   let editorHost: HTMLElement | undefined = $state();
   let editorView: EditorView | undefined;
   let editorReady = $state(false);
+  let currentSelection = $state.raw<Selection>();
   let diffTask: DebouncedTask<[]> | undefined;
   let diffGeneration = 0;
   let containerWidth = $state(0);
@@ -138,6 +139,7 @@
     const next = editorView.state.apply(tr);
     editorView.updateState(next);
 
+    currentSelection = next.selection;
     updateCurrentCluster(next);
 
     if (tr.docChanged) {
@@ -208,12 +210,14 @@
       dispatchTransaction,
       attributes: { spellcheck: 'false' },
     });
+    currentSelection = editorView.state.selection;
     updateCurrentCluster(editorView.state);
     editorReady = true;
     diffTask.request();
 
     return () => {
       editorReady = false;
+      currentSelection = undefined;
       diffGeneration++;
       diffTask?.cancel();
       diffTask = undefined;
@@ -228,7 +232,7 @@
   }
 
   export function selection() {
-    return editorView?.state.selection;
+    return currentSelection;
   }
 </script>
 
