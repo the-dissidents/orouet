@@ -140,6 +140,9 @@
     "note_item": "注释项"
   },
   "nodeaction": {
-    "select": "选择整个节点"
+    "select": "选择整个节点",
+    "turn-into": "转换为",
+    "insert-below": "在下方插入",
+    "list-item": "列表项"
   }
 }

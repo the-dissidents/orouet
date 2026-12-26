@@ -33,7 +33,7 @@ function clusterPointerAt(doc: Doc, pos: number): NodePointer | null {
     return null;
 }
 
-function leafSelectionAt(doc: Doc, pointer: NodePointer, side: 'source' | 'target', edge: 'start' | 'end') {
+export function leafSelectionAt(doc: Doc, pointer: NodePointer, side: 'source' | 'target', edge: 'start' | 'end') {
     if (!isCluster(pointer.node)) return null;
     const cluster = pointer.node;
     const source = cluster.child(0);

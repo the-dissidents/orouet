@@ -140,6 +140,9 @@
     "note_item": "note item"
   },
   "nodeaction": {
-    "select": "select whole node"
+    "select": "select whole node",
+    "turn-into": "turn into",
+    "insert-below": "insert below",
+    "list-item": "list item"
   }
 }

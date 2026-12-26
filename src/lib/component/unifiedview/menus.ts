@@ -3,6 +3,7 @@ import { NodeSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { canContain, ClusterKind, ClusterKindCategories, ContainerTypes, type BlockNode, type Cluster, type Container, type ContainerType, type Doc } from "#lib/Schema.ts";
 import { $_ } from "#lib/I18n.ts";
+import { InsertableContainerTypes, canInsertContainerBelow, canInsertListItemBelow, canTurnClusterIntoContainer, insertContainerBelow, insertListItemBelow, turnClusterIntoContainer } from "./structure.ts";
 
 function selectNode(view: EditorView, pos: number) {
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
@@ -19,6 +20,31 @@ export async function openLeafMenu(view: EditorView, pos: number, node: Cluster)
         }));
         view.focus();
     };
+
+    const clusterId = node.attrs.id as string;
+    const apply = (tr: import("prosemirror-state").Transaction | null) => {
+        if (!tr) return;
+        view.dispatch(tr.scrollIntoView());
+        view.focus();
+    };
+
+    const turnIntoItems = InsertableContainerTypes.map((type) => ({
+        text: $_(`containertype.${type}`),
+        enabled: canTurnClusterIntoContainer(view.state, clusterId, type),
+        action: () => apply(turnClusterIntoContainer(view.state, clusterId, type)),
+    }));
+    const insertBelowItems = InsertableContainerTypes.map((type) => ({
+        text: $_(`containertype.${type}`),
+        enabled: canInsertContainerBelow(view.state, clusterId, type),
+        action: () => apply(insertContainerBelow(view.state, clusterId, type)),
+    }));
+    if (canInsertListItemBelow(view.state, clusterId)) {
+        insertBelowItems.push({
+            text: $_('nodeaction.list-item'),
+            enabled: true,
+            action: () => apply(insertListItemBelow(view.state, clusterId)),
+        });
+    }
 
     const items = [
         ...ClusterKindCategories.common.map((value) => ({
@@ -39,6 +65,15 @@ export async function openLeafMenu(view: EditorView, pos: number, node: Cluster)
                     action: () => changeKindTo(value),
                 })),
             })),
+        { item: 'Separator' as const },
+        {
+            text: $_('nodeaction.turn-into'),
+            items: turnIntoItems,
+        },
+        {
+            text: $_('nodeaction.insert-below'),
+            items: insertBelowItems,
+        },
         { item: 'Separator' as const },
         {
             text: $_('nodeaction.select'),

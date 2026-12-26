@@ -72,8 +72,10 @@
     grid-column: 1;
     display: flex;
     justify-content: flex-end;
-    align-items: flex-start;
-    padding: 2px 4px 0 0;
+    align-self: stretch;
+    margin: 3px 0;
+    border-right: 2px solid transparent;
+    padding-right: 4px;
     user-select: none;
   }
 
@@ -98,15 +100,10 @@
 
   .container-label {
     grid-column: 2 / -1;
-    padding-left: calc(var(--depth, 0) * 1em);
+    padding-left: calc(var(--depth, 0) * 0.5em);
     color: gray;
     font-size: 0.78em;
-    opacity: 0;
     pointer-events: none;
-    transition: opacity 120ms;
-  }
-
-  .container-header:hover .container-label {
-    opacity: 0.55;
+    margin-block: auto;
   }
 </style>

@@ -436,7 +436,7 @@
   :global(.cluster-row[data-kind="blockquote"] [data-block]) {
     margin-left: 0.3em;
     padding-left: 0.8em;
-    border-left: 3px solid rgba(128, 128, 128, 0.4);
+    border-left: 2px solid rgba(128, 128, 128, 0.4);
   }
 
   :global(.ProseMirror-search-match),
@@ -486,8 +486,8 @@
 
   :global(.container-view[data-container-type="blockquote"] .side-surface) {
     margin-left: 0.3em;
-    padding-left: calc(var(--depth, 0) * 1em + 0.8em);
-    border-left: 3px solid rgba(128, 128, 128, 0.4);
+    padding-left: calc(var(--depth, 0) * 0.5em);
+    border-left: 2px solid rgba(128, 128, 128, 0.4);
   }
 
   :global(.container-view[data-container-type="notes"] .side-surface) {
@@ -496,15 +496,15 @@
   }
 
   :global(.container-view[data-container-type="list"] .side-surface) {
-    padding-left: calc(var(--depth, 0) * 1em + 1.2em);
+    padding-left: calc(var(--depth, 0) * 0.5em + 1em);
   }
 
   :global(.container-view[data-container-type="list_item"] .cluster-root:first-child .block-root:first-child > [data-block]::before) {
-    content: "•  ";
+    content: "•";
     color: gray;
-    margin-left: -1.2em;
+    margin-left: -1em;
     display: inline-block;
-    width: 1.2em;
+    width: 1em;
   }
 
   @mixin emphasisStyle($attr, $tag) {

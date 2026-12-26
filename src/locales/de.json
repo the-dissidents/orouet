@@ -55,6 +55,9 @@
     "note_item": "Anmerkung"
   },
   "nodeaction": {
-    "select": "ganzen Knoten auswählen"
+    "select": "ganzen Knoten auswählen",
+    "turn-into": "umwandeln in",
+    "insert-below": "darunter einfügen",
+    "list-item": "Listeneintrag"
   }
 }
