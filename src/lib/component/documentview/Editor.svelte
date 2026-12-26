@@ -331,7 +331,8 @@
     background-color: transparent;
   }
 
-  :global(.ProseMirror .selection-highlight) {
+  :global(.ProseMirror .selection-highlight),
+  :global(::highlight(selection-highlight)) {
     @include colors(background-color, pink, palevioletred);
   }
 
