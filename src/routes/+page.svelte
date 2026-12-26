@@ -5,7 +5,7 @@
   import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
   import { documentNodes, enclosingCluster, enclosingSide, isCluster, PaneSchema } from '#lib/Schema.ts';
   import { Backend } from '#lib/Backend.ts';
-  import type { Selection } from 'prosemirror-state';
+  import { NodeSelection, type Selection } from 'prosemirror-state';
 
   import { Memorized } from '#lib/details/Memorized.svelte.ts';
 
@@ -83,7 +83,8 @@
   function describeSelection(dc: DocumentContext, sel: Selection): SelectionInfo {
     const doc = dc.content;
     const head = sel.$head;
-    const cluster = enclosingCluster(doc, sel.from);
+    const focusPos = sel instanceof NodeSelection ? sel.from : sel.head;
+    const cluster = enclosingCluster(doc, focusPos);
     const clusters = [...documentNodes(doc)].filter((p) => isCluster(p.node));
     const clusterIndex = cluster
       ? clusters.findIndex((p) => p.node.attrs.id === cluster.attrs.id)
@@ -103,11 +104,13 @@
       ? head.index(sideDepth)
       : null;
     const column = head.parent.type === PaneSchema.nodes.block ? head.parentOffset : null;
-    const selectionLength = sel.from !== sel.to ? doc.textBetween(sel.from, sel.to).length : null;
+    const selectionLength = sel.empty
+      ? null
+      : sel.ranges.reduce((length, range) => length + doc.textBetween(range.$from.pos, range.$to.pos).length, 0);
 
     return {
       pos: head.pos,
-      side: enclosingSide(doc, sel.from),
+      side: enclosingSide(doc, focusPos),
       clusterIndex,
       clusterCount: clusters.length,
       blockIndex,

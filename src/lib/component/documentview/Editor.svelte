@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { EditorState, NodeSelection, Plugin, Selection } from "prosemirror-state";
+  import { EditorState, NodeSelection, Selection } from "prosemirror-state";
   import { EditorView } from "prosemirror-view";
   import { keymap } from "prosemirror-keymap";
   import { baseKeymap } from "prosemirror-commands";
@@ -9,7 +9,7 @@
   import { _ } from "svelte-i18n";
 
   import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
-  import { enclosingSide, isCluster, PaneSchema, type Doc } from "#lib/Schema.ts";
+  import { isCluster, PaneSchema, type Doc } from "#lib/Schema.ts";
   import { placeholder } from "#lib/component/documentview/Placeholder.ts";
   import { createNodeView } from "#lib/details/NodeView.svelte.ts";
   import ClusterView from "./ClusterView.svelte";
@@ -20,7 +20,8 @@
   import { computeDiff, generateMarkers, linearize, type LinearizationOptions, type VisualMarker } from "#lib/details/Richdiff.ts";
   import { diffPluginKey, diffVisualization } from "#lib/component/documentview/DiffView.ts";
   import { pasteHandler } from "./PasteHandler.ts";
-  import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, keyword, nodeNavDown, nodeNavUp, outdentSelected, redo, selectAllInSide, selectParentNode, shiftEnterKey, undo } from "./Commands.ts";
+  import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, backspaceKey, emphasis, enterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, keyword, nodeNavDown, nodeNavUp, outdentSelected, redo, selectAllInSide, selectParentNode, shiftArrowDown, shiftArrowLeft, shiftArrowRight, shiftArrowUp, shiftEnterKey, undo } from "./Commands.ts";
+  import { sideSelectionPlugin } from "./SelectionPlugin.ts";
 
   interface Props {
     context: DocumentContext;
@@ -100,25 +101,13 @@
     handle.addEventListener('pointercancel', onUp);
   }
 
-  const isolation = new Plugin({
-    filterTransaction(tr) {
-      if (!tr.selectionSet) return true;
-      if (tr.selection instanceof NodeSelection) return true;
-      const fromSide = enclosingSide(tr.doc as Doc, tr.selection.from);
-      const toSide = enclosingSide(tr.doc as Doc, tr.selection.to);
-      if (fromSide !== null && toSide !== null) return fromSide === toSide;
-      if ((fromSide === null) !== (toSide === null)) return false;
-      return true;
-    },
-  });
-
   function updateCurrentCluster(state: EditorState) {
     const selection = state.selection;
     let id: string | undefined;
     if (selection instanceof NodeSelection && isCluster(selection.node)) {
       id = selection.node.attrs.id as string;
     } else {
-      const pos = docResolveClusterId(selection.from);
+      const pos = docResolveClusterId(selection.head);
       id = pos;
     }
     dc.currentCluster = id as typeof dc.currentCluster;
@@ -169,7 +158,6 @@
         schema: PaneSchema,
         doc: dc.content,
         plugins: [
-          isolation,
           keymap({
             "Enter": enterKey,
             "Shift-Enter": shiftEnterKey,
@@ -178,6 +166,10 @@
             "ArrowRight": gotoNextBlockIfAtEnd,
             "ArrowUp": nodeNavUp,
             "ArrowDown": nodeNavDown,
+            "Shift-ArrowLeft": shiftArrowLeft,
+            "Shift-ArrowRight": shiftArrowRight,
+            "Shift-ArrowUp": shiftArrowUp,
+            "Shift-ArrowDown": shiftArrowDown,
             "Alt-ArrowUp": altArrowUp,
             "Alt-ArrowDown": altArrowDown,
             "Alt-Enter": altEnterKey,
@@ -194,6 +186,7 @@
             "Mod-b": keyword,
           }),
           keymap(baseKeymap),
+          sideSelectionPlugin,
           placeholder(PaneSchema.nodes.block, () => $_('placeholderText')),
           search(),
           pasteHandler,
@@ -332,10 +325,14 @@
     white-space: pre-wrap;
     font-size: 20px;
     line-height: normal;
+  }
 
-    & ::selection {
-      @include colors(background-color, pink, palevioletred);
-    }
+  :global(.ProseMirror.ProseMirror.ProseMirror ::selection) {
+    background-color: transparent;
+  }
+
+  :global(.ProseMirror .selection-highlight) {
+    @include colors(background-color, pink, palevioletred);
   }
 
   :global(.node-view-root.cluster-root),

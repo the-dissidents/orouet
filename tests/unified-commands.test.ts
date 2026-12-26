@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
-import { altArrowDown, altArrowUp, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/documentview/Commands.ts";
+import { altArrowDown, altArrowUp, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, nodeNavUp, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/documentview/Commands.ts";
 import { findNodeById, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Doc, type Cluster as NewCluster } from "#lib/Schema.ts";
 
 function block(text: string): Block {
@@ -24,11 +24,18 @@ function applyCommand(state: EditorState, command: any) {
 }
 
 function textStartOfCluster(doc: Doc, clusterId: string, side: 'source' | 'target' = 'source') {
+    return sideBlockRange(doc, clusterId, side, 0).start;
+}
+
+function sideBlockRange(doc: Doc, clusterId: string, side: 'source' | 'target', blockIndex: number) {
     const pointer = findNodeById(doc, clusterId)!;
     const cluster = pointer.node as NewCluster;
     const source = cluster.child(0);
-    const sidePos = pointer.pos + 1 + (side === 'target' ? source.nodeSize : 0);
-    return sidePos + 2; // inside first block
+    const sideNode = side === 'source' ? source : cluster.child(1);
+    let blockPos = pointer.pos + 1 + (side === 'target' ? source.nodeSize : 0) + 1;
+    for (let i = 0; i < blockIndex; i++) blockPos += sideNode.child(i).nodeSize;
+    const block = sideNode.child(blockIndex);
+    return { start: blockPos + 1, end: blockPos + block.nodeSize - 1 };
 }
 
 describe("editor commands", () => {
@@ -43,6 +50,83 @@ describe("editor commands", () => {
         const up = applyCommand(down.state!, altArrowUp);
         expect(up.handled).toBe(true);
         expect(up.state!.selection.from).toBe(textStartOfCluster(doc, 'c1') + 'one'.length);
+    });
+
+    it("crosses block and cluster boundaries horizontally on the same side", () => {
+        const c1 = makeCluster(
+            [block('one'), block('two')],
+            [block('uno')],
+            'text',
+            'c1' as NewCluster['attrs']['id'],
+        );
+        const c2 = cluster('c2', 'three', 'dos');
+        const doc = makeDoc([c1, c2]);
+
+        const c1b0 = sideBlockRange(doc, 'c1', 'source', 0);
+        const c1b1 = sideBlockRange(doc, 'c1', 'source', 1);
+        const c2b0 = sideBlockRange(doc, 'c2', 'source', 0);
+
+        const b0end = makeState(doc, c1b0.end);
+        const next = applyCommand(b0end, gotoNextBlockIfAtEnd);
+        expect(next.handled).toBe(true);
+        expect(next.state!.selection.from).toBe(c1b1.start);
+
+        const b1end = makeState(doc, c1b1.end);
+        const nextCluster = applyCommand(b1end, gotoNextBlockIfAtEnd);
+        expect(nextCluster.handled).toBe(true);
+        expect(nextCluster.state!.selection.from).toBe(c2b0.start);
+
+        const c2start = makeState(doc, c2b0.start);
+        const previous = applyCommand(c2start, gotoPrevBlockIfAtStart);
+        expect(previous.handled).toBe(true);
+        expect(previous.state!.selection.from).toBe(c1b1.end);
+
+        const atStart = makeState(doc, c1b0.start);
+        const noPrev = applyCommand(atStart, gotoPrevBlockIfAtStart);
+        expect(noPrev.handled).toBe(true);
+        expect(noPrev.state ?? atStart).toBe(atStart);
+
+        const lastEnd = makeState(doc, c2b0.end);
+        const noNext = applyCommand(lastEnd, gotoNextBlockIfAtEnd);
+        expect(noNext.handled).toBe(true);
+        expect(noNext.state ?? lastEnd).toBe(lastEnd);
+    });
+
+    it("moves vertically between blocks and clusters without changing sides", () => {
+        const c1 = makeCluster(
+            [block('one'), block('two')],
+            [block('uno')],
+            'text',
+            'c1' as NewCluster['attrs']['id'],
+        );
+        const c2 = cluster('c2', 'three', 'dos');
+        const doc = makeDoc([c1, c2]);
+
+        const c1b0 = sideBlockRange(doc, 'c1', 'source', 0);
+        const c1b1 = sideBlockRange(doc, 'c1', 'source', 1);
+        const c2b0 = sideBlockRange(doc, 'c2', 'source', 0);
+        const c1t = sideBlockRange(doc, 'c1', 'target', 0);
+        const c2t = sideBlockRange(doc, 'c2', 'target', 0);
+
+        const down = applyCommand(makeState(doc, c1b0.start), nodeNavDown);
+        expect(down.handled).toBe(true);
+        expect(down.state!.selection.from).toBe(c1b1.start);
+
+        const fromBlockEnd = applyCommand(makeState(doc, c1b1.end), nodeNavDown);
+        expect(fromBlockEnd.handled).toBe(true);
+        expect(fromBlockEnd.state!.selection.from).toBe(c2b0.start + 3);
+
+        const up = applyCommand(fromBlockEnd.state!, nodeNavUp);
+        expect(up.handled).toBe(true);
+        expect(up.state!.selection.from).toBe(c1b1.end);
+
+        const targetDown = applyCommand(makeState(doc, c1t.start + 1), nodeNavDown);
+        expect(targetDown.handled).toBe(true);
+        expect(targetDown.state!.selection.from).toBe(c2t.start + 1);
+
+        const targetUp = applyCommand(targetDown.state!, nodeNavUp);
+        expect(targetUp.handled).toBe(true);
+        expect(targetUp.state!.selection.from).toBe(c1t.start + 1);
     });
 
     it("jumps to the counterpart side preserving offset and block", () => {

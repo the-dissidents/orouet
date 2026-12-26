@@ -1,21 +1,12 @@
 import { chainCommands, deleteSelection, joinBackward, newlineInCode, toggleMark } from "prosemirror-commands";
-import { Fragment } from "prosemirror-model";
+import { Fragment, type Node as PMNode } from "prosemirror-model";
 import type { Command, Transaction } from "prosemirror-state";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 import { canContain, documentNodes, findNodeById, id, isCluster, isContainer, isDoc, makeBlock, makeCluster, PaneSchema, type Block, type Cluster, type Container, type Doc, type NodePointer } from "#lib/Schema.ts";
 import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
 import type { BoundaryCondition } from "#lib/Boundary.ts";
-
-function enclosingSideInfo(doc: Doc, pos: number) {
-    const $pos = doc.resolve(pos);
-    for (let depth = $pos.depth; depth > 0; depth--) {
-        const node = $pos.node(depth);
-        if (node.type === PaneSchema.nodes.source || node.type === PaneSchema.nodes.target) {
-            return { side: node.type.name as 'source' | 'target', pos: $pos.before(depth), node, depth };
-        }
-    }
-    return null;
-}
+import { createSideSelection, enclosingSideInfo, sideSpans, SideSelection } from "./SideSelection.ts";
 
 export function pointerAtPos(doc: Doc, pos: number): NodePointer | null {
     for (const pointer of documentNodes(doc)) {
@@ -48,9 +39,9 @@ export function leafSelectionAt(doc: Doc, pointer: NodePointer, side: 'source' |
 }
 
 export const stopIfAcrossSides: Command = (state) => {
-    const a = enclosingSideInfo(state.doc as Doc, state.selection.from);
-    const b = enclosingSideInfo(state.doc as Doc, state.selection.to);
-    return a?.pos !== b?.pos;
+    const a = enclosingSideInfo(state.doc as Doc, state.selection.anchor);
+    const b = enclosingSideInfo(state.doc as Doc, state.selection.head);
+    return a?.side !== b?.side;
 };
 
 export const splitBlock: Command = (state, dispatch) => {
@@ -76,38 +67,132 @@ export const mergeBlockUpIfAtStart: Command = (state, dispatch, view) => {
     return joinBackward(state, dispatch, view);
 };
 
+type SideBlockLocation = {
+    side: 'source' | 'target';
+    cluster: NodePointer;
+    sideNode: PMNode;
+    sidePos: number;
+    blockIndex: number;
+    block: PMNode;
+    blockPos: number;
+};
+
+function locateSideBlock(doc: Doc, pos: number): SideBlockLocation | null {
+    const sideInfo = enclosingSideInfo(doc, pos);
+    if (!sideInfo) return null;
+    const $pos = doc.resolve(pos);
+    if ($pos.parent.type !== PaneSchema.nodes.block) return null;
+    const cluster = clusterPointerAt(doc, pos);
+    if (!cluster || !isCluster(cluster.node)) return null;
+    return {
+        side: sideInfo.side,
+        cluster,
+        sideNode: sideInfo.node,
+        sidePos: sideInfo.pos,
+        blockIndex: $pos.index(sideInfo.depth),
+        block: $pos.parent,
+        blockPos: $pos.before($pos.depth),
+    };
+}
+
+function sideNodeInfo(cluster: NodePointer, side: 'source' | 'target') {
+    if (!isCluster(cluster.node)) return null;
+    const source = cluster.node.child(0);
+    return {
+        sideNode: side === 'source' ? source : cluster.node.child(1),
+        sidePos: cluster.pos + 1 + (side === 'target' ? source.nodeSize : 0),
+    };
+}
+
+function blockLocationAtIndex(cluster: NodePointer, side: 'source' | 'target', blockIndex: number): SideBlockLocation | null {
+    const info = sideNodeInfo(cluster, side);
+    if (!info || blockIndex < 0 || blockIndex >= info.sideNode.childCount) return null;
+    let blockPos = info.sidePos + 1;
+    for (let i = 0; i < blockIndex; i++) blockPos += info.sideNode.child(i).nodeSize;
+    return {
+        side,
+        cluster,
+        sideNode: info.sideNode,
+        sidePos: info.sidePos,
+        blockIndex,
+        block: info.sideNode.child(blockIndex),
+        blockPos,
+    };
+}
+
+function adjacentSideBlock(doc: Doc, current: SideBlockLocation, delta: number): SideBlockLocation | null {
+    const sameClusterIndex = current.blockIndex + delta;
+    if (sameClusterIndex >= 0 && sameClusterIndex < current.sideNode.childCount)
+        return blockLocationAtIndex(current.cluster, current.side, sameClusterIndex);
+
+    const clusters = [...documentNodes(doc)].filter((p) => isCluster(p.node));
+    let index = clusters.findIndex((p) => p.node.attrs.id === current.cluster.node.attrs.id);
+    index += delta;
+    while (index >= 0 && index < clusters.length) {
+        const target = clusters[index];
+        const info = sideNodeInfo(target, current.side);
+        if (info && info.sideNode.childCount > 0) {
+            const blockIndex = delta < 0 ? info.sideNode.childCount - 1 : 0;
+            return blockLocationAtIndex(target, current.side, blockIndex);
+        }
+        index += delta;
+    }
+    return null;
+}
+
+function selectionAtBlockEdge(doc: Doc, location: SideBlockLocation, edge: 'start' | 'end') {
+    const pos = edge === 'start'
+        ? location.blockPos + 1
+        : location.blockPos + location.block.nodeSize - 1;
+    return TextSelection.create(doc, pos);
+}
+
 export const gotoPrevBlockIfAtStart: Command = (state, dispatch) => {
-    const { $from } = state.selection;
+    const selection = state.selection;
+    if (selection instanceof SideSelection) {
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, Math.min(selection.anchor, selection.head))));
+        return true;
+    }
+    if (!(selection instanceof TextSelection) || !selection.empty) return false;
+    const $from = selection.$from;
+    if ($from.parent.type !== PaneSchema.nodes.block) return false;
     if ($from.parentOffset > 0) return false;
-    const side = enclosingSideInfo(state.doc as Doc, $from.pos);
-    if (!side) return false;
-    const target = Selection.near(state.doc.resolve($from.pos - 1), -1);
-    if (!target) return false;
-    const targetSide = enclosingSideInfo(state.doc as Doc, target.from);
-    if (!targetSide || targetSide.side !== side.side) return false;
-    if (dispatch) dispatch(state.tr.setSelection(target).scrollIntoView());
+    const doc = state.doc as Doc;
+    const current = locateSideBlock(doc, selection.head);
+    if (!current) return false;
+    const target = adjacentSideBlock(doc, current, -1);
+    if (!target) return true;
+    if (dispatch) dispatch(state.tr.setSelection(selectionAtBlockEdge(doc, target, 'end')).scrollIntoView());
     return true;
 };
 
 export const gotoNextBlockIfAtEnd: Command = (state, dispatch) => {
-    const { $from } = state.selection;
+    const selection = state.selection;
+    if (selection instanceof SideSelection) {
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, Math.max(selection.anchor, selection.head))));
+        return true;
+    }
+    if (!(selection instanceof TextSelection) || !selection.empty) return false;
+    const $from = selection.$from;
+    if ($from.parent.type !== PaneSchema.nodes.block) return false;
     if ($from.parentOffset < $from.parent.content.size) return false;
-    const side = enclosingSideInfo(state.doc as Doc, $from.pos);
-    if (!side) return false;
-    const target = Selection.near(state.doc.resolve($from.pos + 1), 1);
-    if (!target) return false;
-    const targetSide = enclosingSideInfo(state.doc as Doc, target.from);
-    if (!targetSide || targetSide.side !== side.side) return false;
-    if (dispatch) dispatch(state.tr.setSelection(target).scrollIntoView());
+    const doc = state.doc as Doc;
+    const current = locateSideBlock(doc, selection.head);
+    if (!current) return false;
+    const target = adjacentSideBlock(doc, current, 1);
+    if (!target) return true;
+    if (dispatch) dispatch(state.tr.setSelection(selectionAtBlockEdge(doc, target, 'start')).scrollIntoView());
     return true;
 };
 
 export const selectAllInSide: Command = (state, dispatch) => {
-    const side = enclosingSideInfo(state.doc as Doc, state.selection.from);
+    const doc = state.doc as Doc;
+    const side = enclosingSideInfo(doc, state.selection.anchor);
     if (!side) return false;
-    const from = TextSelection.near(state.doc.resolve(side.pos + 1), 1);
-    const to = TextSelection.near(state.doc.resolve(side.pos + side.node.nodeSize - 1), -1);
-    if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, from.from, to.to)));
+    const spans = sideSpans(doc, side.side).filter((span) => span.textEnd > span.textStart);
+    if (spans.length === 0) return false;
+    const selection = createSideSelection(doc, spans[0].textStart, spans[spans.length - 1].textEnd);
+    if (dispatch) dispatch(state.tr.setSelection(selection));
     return true;
 };
 
@@ -274,24 +359,251 @@ export const altBackspaceKey: Command = (state, dispatch, view) => {
     return mergeClusterUp(state, dispatch, view);
 };
 
-export const nodeNavUp: Command = (state, dispatch) => {
-    if (!(state.selection instanceof NodeSelection)) return false;
-    const pointer = pointerAtPos(state.doc as Doc, state.selection.from);
-    if (!pointer || pointer.index === 0) return false;
-    const positions = siblingPositions(pointer);
-    const selection = NodeSelection.create(state.doc, positions[pointer.index - 1]);
-    if (dispatch) dispatch(state.tr.setSelection(selection).scrollIntoView());
+type LineRect = { top: number, bottom: number, left: number, right: number };
+
+function collectBlockLines(view: EditorView, blockPos: number): LineRect[] | null {
+    const nodeDOM = view.nodeDOM(blockPos) as Element | null | undefined;
+    if (!nodeDOM || typeof nodeDOM.getBoundingClientRect !== 'function') return null;
+    const contentDOM = nodeDOM.matches('[data-node-view-content]')
+        ? nodeDOM
+        : nodeDOM.querySelector('[data-node-view-content]') ?? nodeDOM;
+    const range = nodeDOM.ownerDocument.createRange();
+    range.selectNodeContents(contentDOM);
+    const rects = Array.from(range.getClientRects())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top || a.left - b.left);
+
+    const lines: LineRect[] = [];
+    for (const rect of rects) {
+        const line = lines.find((candidate) => {
+            const overlap = Math.min(candidate.bottom, rect.bottom) - Math.max(candidate.top, rect.top);
+            const minHeight = Math.min(candidate.bottom - candidate.top, rect.bottom - rect.top);
+            return overlap > minHeight * 0.5;
+        });
+        if (line) {
+            line.top = Math.min(line.top, rect.top);
+            line.bottom = Math.max(line.bottom, rect.bottom);
+            line.left = Math.min(line.left, rect.left);
+            line.right = Math.max(line.right, rect.right);
+        } else {
+            lines.push({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
+        }
+    }
+    return lines.sort((a, b) => a.top - b.top);
+}
+
+function caretRectAt(view: EditorView, pos: number): LineRect | null {
+    try {
+        const domPos = view.domAtPos(pos);
+        const range = view.dom.ownerDocument.createRange();
+        range.setStart(domPos.node, domPos.offset);
+        range.collapse(true);
+        const rect = range.getBoundingClientRect();
+        if (rect.height > 0) {
+            return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.left };
+        }
+    } catch {
+        // fall through to ProseMirror's own coordinate helper
+    }
+    try {
+        const rect = view.coordsAtPos(pos);
+        return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.left };
+    } catch {
+        return null;
+    }
+}
+
+function nearestLineIndex(lines: LineRect[], rect: LineRect): number {
+    const center = (rect.top + rect.bottom) / 2;
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const distance = Math.abs((line.top + line.bottom) / 2 - center);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
+function posFromLine(
+    view: EditorView,
+    location: SideBlockLocation,
+    line: LineRect,
+    x: number,
+): number | null {
+    const hit = view.posAtCoords({
+        left: Math.min(Math.max(x, line.left), line.right),
+        top: (line.top + line.bottom) / 2,
+    });
+    if (!hit) return null;
+    const minPos = location.blockPos + 1;
+    const maxPos = location.blockPos + location.block.nodeSize - 1;
+    return hit.pos >= minPos && hit.pos <= maxPos ? hit.pos : null;
+}
+
+function posInBlockAtOffset(location: SideBlockLocation, offset: number): number {
+    const clampedOffset = Math.max(0, Math.min(offset, location.block.content.size));
+    return location.blockPos + 1 + clampedOffset;
+}
+
+function verticalTargetPos(
+    doc: Doc,
+    headPos: number,
+    view: EditorView | undefined,
+    delta: number,
+): number | null | undefined {
+    const current = locateSideBlock(doc, headPos);
+    if (!current) return undefined;
+    const $head = doc.resolve(headPos);
+    const offset = $head.parentOffset;
+
+    const caret = view ? caretRectAt(view, headPos) : null;
+    const lines = view ? collectBlockLines(view, current.blockPos) : null;
+    if (view && caret && lines && lines.length > 0) {
+        const currentLine = nearestLineIndex(lines, caret);
+        const targetLine = lines[currentLine + delta];
+        if (targetLine) {
+            const pos = posFromLine(view, current, targetLine, caret.left);
+            if (pos !== null) return pos;
+        }
+    }
+
+    const adjacent = adjacentSideBlock(doc, current, delta);
+    if (!adjacent) return null;
+
+    if (view && caret) {
+        const targetLines = collectBlockLines(view, adjacent.blockPos);
+        if (targetLines && targetLines.length > 0) {
+            const targetLine = delta < 0 ? targetLines[targetLines.length - 1] : targetLines[0];
+            const pos = posFromLine(view, adjacent, targetLine, caret.left);
+            if (pos !== null) return pos;
+        }
+    }
+
+    return posInBlockAtOffset(adjacent, offset);
+}
+
+function moveVertical(state: import("prosemirror-state").EditorState, dispatch: ((tr: Transaction) => void) | undefined, view: EditorView | undefined, delta: number): boolean {
+    const selection = state.selection;
+    if (!(selection instanceof TextSelection) || !selection.empty) return false;
+    const doc = state.doc as Doc;
+    const target = verticalTargetPos(doc, selection.head, view, delta);
+    if (target === undefined) return false;
+    if (target === null) return true;
+    if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(doc, target)).scrollIntoView());
     return true;
+}
+
+function extendVertical(state: import("prosemirror-state").EditorState, dispatch: ((tr: Transaction) => void) | undefined, view: EditorView | undefined, delta: number): boolean {
+    const selection = state.selection;
+    if (!(selection instanceof TextSelection) && !(selection instanceof SideSelection)) return false;
+    const doc = state.doc as Doc;
+    const anchor = selection.anchor;
+    const head = selection.head;
+    const anchorInfo = enclosingSideInfo(doc, anchor);
+    const headInfo = enclosingSideInfo(doc, head);
+    if (!anchorInfo || !headInfo || anchorInfo.side !== headInfo.side) return false;
+    const target = verticalTargetPos(doc, head, view, delta);
+    if (target === undefined) return false;
+    if (target === null) return true;
+    const next = createSideSelection(doc, anchor, target);
+    if (dispatch) dispatch(state.tr.setSelection(next).scrollIntoView());
+    return true;
+}
+
+function stepCharOffset(text: string, offset: number, delta: number): number {
+    if (delta < 0) {
+        let next = offset - 1;
+        if (next > 0 && /[\uDC00-\uDFFF]/.test(text[next]) && /[\uD800-\uDBFF]/.test(text[next - 1])) next--;
+        return next;
+    }
+    let next = offset + 1;
+    if (next < text.length && /[\uD800-\uDBFF]/.test(text[offset]) && /[\uDC00-\uDFFF]/.test(text[next])) next++;
+    return next;
+}
+
+function extendHorizontal(state: import("prosemirror-state").EditorState, dispatch: ((tr: Transaction) => void) | undefined, delta: number): boolean {
+    const selection = state.selection;
+    if (!(selection instanceof TextSelection) && !(selection instanceof SideSelection)) return false;
+    const doc = state.doc as Doc;
+    const anchor = selection.anchor;
+    const head = selection.head;
+    const anchorInfo = enclosingSideInfo(doc, anchor);
+    const headInfo = enclosingSideInfo(doc, head);
+    if (!anchorInfo || !headInfo || anchorInfo.side !== headInfo.side) return false;
+    const current = locateSideBlock(doc, head);
+    if (!current) return false;
+    const $head = doc.resolve(head);
+    if ($head.parent.type !== PaneSchema.nodes.block) return false;
+    const offset = $head.parentOffset;
+    const atStart = offset === 0;
+    const atEnd = offset === $head.parent.content.size;
+
+    const sameBlock = selection instanceof TextSelection
+        && (selection.empty || selection.$anchor.sameParent(selection.$head));
+    if (sameBlock && ((delta < 0 && !atStart) || (delta > 0 && !atEnd))) return false;
+
+    let newHead: number;
+    if (delta < 0) {
+        if (!atStart) {
+            newHead = current.blockPos + 1 + stepCharOffset($head.parent.textContent, offset, -1);
+        } else {
+            const adjacent = adjacentSideBlock(doc, current, -1);
+            if (!adjacent) return true;
+            newHead = adjacent.blockPos + adjacent.block.nodeSize - 1;
+        }
+    } else {
+        if (!atEnd) {
+            newHead = current.blockPos + 1 + stepCharOffset($head.parent.textContent, offset, 1);
+        } else {
+            const adjacent = adjacentSideBlock(doc, current, 1);
+            if (!adjacent) return true;
+            newHead = adjacent.blockPos + 1;
+        }
+    }
+    const next = createSideSelection(doc, anchor, newHead);
+    if (dispatch) dispatch(state.tr.setSelection(next).scrollIntoView());
+    return true;
+}
+
+export const shiftArrowLeft: Command = (state, dispatch) => extendHorizontal(state, dispatch, -1);
+export const shiftArrowRight: Command = (state, dispatch) => extendHorizontal(state, dispatch, 1);
+export const shiftArrowUp: Command = (state, dispatch, view) => extendVertical(state, dispatch, view, -1);
+export const shiftArrowDown: Command = (state, dispatch, view) => extendVertical(state, dispatch, view, 1);
+
+export const nodeNavUp: Command = (state, dispatch, view) => {
+    if (state.selection instanceof NodeSelection) {
+        const pointer = pointerAtPos(state.doc as Doc, state.selection.from);
+        if (!pointer || pointer.index === 0) return false;
+        const positions = siblingPositions(pointer);
+        const selection = NodeSelection.create(state.doc, positions[pointer.index - 1]);
+        if (dispatch) dispatch(state.tr.setSelection(selection).scrollIntoView());
+        return true;
+    }
+    if (state.selection instanceof SideSelection) {
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, Math.min(state.selection.anchor, state.selection.head))));
+        return true;
+    }
+    return moveVertical(state, dispatch, view, -1);
 };
 
-export const nodeNavDown: Command = (state, dispatch) => {
-    if (!(state.selection instanceof NodeSelection)) return false;
-    const pointer = pointerAtPos(state.doc as Doc, state.selection.from);
-    if (!pointer || pointer.index >= pointer.parent.childCount - 1) return false;
-    const positions = siblingPositions(pointer);
-    const selection = NodeSelection.create(state.doc, positions[pointer.index + 1]);
-    if (dispatch) dispatch(state.tr.setSelection(selection).scrollIntoView());
-    return true;
+export const nodeNavDown: Command = (state, dispatch, view) => {
+    if (state.selection instanceof NodeSelection) {
+        const pointer = pointerAtPos(state.doc as Doc, state.selection.from);
+        if (!pointer || pointer.index >= pointer.parent.childCount - 1) return false;
+        const positions = siblingPositions(pointer);
+        const selection = NodeSelection.create(state.doc, positions[pointer.index + 1]);
+        if (dispatch) dispatch(state.tr.setSelection(selection).scrollIntoView());
+        return true;
+    }
+    if (state.selection instanceof SideSelection) {
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, Math.max(state.selection.anchor, state.selection.head))));
+        return true;
+    }
+    return moveVertical(state, dispatch, view, 1);
 };
 
 export const moveSelectedUp: Command = (state, dispatch) => {
