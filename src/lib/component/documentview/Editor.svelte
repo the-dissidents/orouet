@@ -250,7 +250,9 @@
     aria-orientation="vertical"
     style="left: {resizerLeft}px;"
     onpointerdown={startResize}
-  ></div>
+  >
+    <div class="inside"></div>
+  </div>
 </div>
 
 <style lang="scss">
@@ -293,27 +295,26 @@
     top: 0;
     bottom: 0;
     z-index: 20;
-    width: 9px;
-    margin-left: -4px;
+    display: flex;
+    align-items: center;
+    box-sizing: content-box;
+    width: 6px;
+    padding: 0 4px;
+    transform: translateX(-50%);
     cursor: col-resize;
     touch-action: none;
     user-select: none;
 
-    &::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 4px;
+    .inside {
       width: 1px;
-      background-color: rgba(128, 128, 128, 0.3);
-      transition: width 120ms, background-color 120ms;
+      height: 100%;
+      cursor: col-resize;
+      @include colorvars(background-color, separator);
     }
 
-    &:hover::before {
-      left: 3px;
+    &:hover .inside {
       width: 3px;
-      background-color: var(--accent1-border);
+      @include colorvars(background-color, accent1-border);
     }
   }
 
