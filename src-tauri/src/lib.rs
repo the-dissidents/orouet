@@ -14,20 +14,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_keyring::init())
         .invoke_handler(tauri::generate_handler![
             archive::save_compressed,
             archive::read_compressed,
             vcs::vcs_create,
-            vcs::vcs_create_unified,
             vcs::vcs_open,
-            vcs::vcs_import,
-            vcs::vcs_convert_to_unified,
+            vcs::vcs_convert_legacy,
             vcs::vcs_append,
             vcs::vcs_update_attrs,
             vcs::vcs_set_current,
             vcs::vcs_save_checkpoint,
-            vcs::vcs_save_checkpoint_unified,
             vcs::vcs_history,
             vcs::vcs_visible_history,
             vcs::vcs_find_boundary,

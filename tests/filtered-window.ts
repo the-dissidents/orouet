@@ -1,6 +1,6 @@
 import { isBoundary, type BoundaryCondition } from "#lib/Boundary.ts";
 import type { Commit, DeltaCommit, RootCommit } from "#lib/Backend.ts";
-import type { Id } from "#lib/legacy/Schema.ts";
+import type { Id } from "#lib/Schema.ts";
 import type { HistoryWindow } from "#lib/VersionControl.ts";
 import type { FakeVersionControl } from "./fake-version-control";
 

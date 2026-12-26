@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { LocaleId } from "#lib/TextSchema.ts";
+  import type { LocaleId } from "#lib/LocaleId.ts";
   import { ConfigRow, ConfigTable } from "@the_dissidents/svelte-ui";
   import { LanguageCodes, LanguageVariants } from "../../data/LocaleData";
   import { _ } from 'svelte-i18n';

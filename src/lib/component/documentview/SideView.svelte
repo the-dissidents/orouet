@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { NodeViewProps } from "#lib/details/NodeView.svelte.ts";
-  import type { UnifiedDocumentContext } from "#lib/UnifiedDocumentContext.svelte.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
   import NodeViewContent from "#lib/details/NodeViewContent.svelte";
 
   interface Props extends NodeViewProps {
-    dc: UnifiedDocumentContext;
+    dc: DocumentContext;
   }
 
   const { node, dc }: Props = $props();

@@ -1,4 +1,4 @@
-import type { Id } from "#lib/legacy/Schema.ts";
+import type { Id } from "#lib/Schema.ts";
 import type { Commit } from "#lib/Backend.ts";
 import * as z from "zod/v4-mini";
 

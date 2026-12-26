@@ -344,7 +344,7 @@ export function parseDocumentXml(xml: string): Doc {
     return doc;
 }
 
-export function makeUnifiedDocumentFromXml(xml: string, source: import("./UnifiedDocument.ts").SideMeta, target: import("./UnifiedDocument.ts").SideMeta) {
+export function makeDocumentDataFromXml(xml: string, source: import("./DocumentData.ts").SideMeta, target: import("./DocumentData.ts").SideMeta) {
     return {
         content: parseDocumentXml(xml),
         source,

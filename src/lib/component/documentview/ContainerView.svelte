@@ -3,7 +3,7 @@
   import { containerAncestorCount, PaneSchema, type Container, type Doc } from "#lib/Schema.ts";
   import { FileTextIcon, ListIcon, MessagesSquareIcon, NotebookPenIcon, QuoteIcon } from "@lucide/svelte";
   import NodeViewContent from "#lib/details/NodeViewContent.svelte";
-  import { openContainerMenu } from "./menus";
+  import { openContainerMenu } from "./Menus.ts";
   import { _ } from "svelte-i18n";
 
   interface Props extends NodeViewProps {

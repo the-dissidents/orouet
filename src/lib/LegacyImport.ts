@@ -1,6 +1,6 @@
 import * as z from "zod/v4-mini";
 import { Id, PaneSchema } from "./legacy/Schema";
-import { Text } from "./TextSchema";
+import { Text } from "./legacy/TextSchema.ts";
 import { Step } from "prosemirror-transform";
 import { SerializedChatSession } from "./llm/ChatSchema";
 import { StepsJson, VcsCommitAttrs, type Commit, type VcsImportCommit, type VcsImportDocument } from "./Backend";

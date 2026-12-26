@@ -1,30 +1,15 @@
-import type { ChatProvider } from './ChatProvider';
-import {
-    MessageWithMetadata,
-    ResponseMetadata,
-    ResponseState,
-    SerializedChatSession,
-} from './ChatSchema';
+import { MessageWithMetadata, SerializedChatSession } from './ChatSchema';
 
-export {
-    MessageWithMetadata,
-    ResponseMetadata,
-    ResponseState,
-    SerializedChatSession,
-};
+export { MessageWithMetadata, SerializedChatSession };
 
 export class ChatSession {
     title = $state<string>('');
     messages = $state<MessageWithMetadata[]>([]);
-    isStreaming = $state<boolean>(false);
-
-    constructor() {}
 
     serialize(): SerializedChatSession {
         return {
             title: this.title,
             messages: this.messages,
-            // providerInfo: this.provider.info
         };
     }
 
@@ -33,82 +18,5 @@ export class ChatSession {
         session.title = s.title;
         session.messages = s.messages;
         return session;
-    }
-
-    async sendMessage(
-        provider: ChatProvider,
-        content: string,
-        opt?: {
-            abort?: AbortController,
-            systemPrompt?: string,
-            onChunk?: (text: string, type?: 'reasoning' | 'content') => void,
-            onStateChanged?: (state: ResponseState) => void,
-        }
-    ) {
-        if (!content.trim() || this.isStreaming) return null;
-
-        this.messages.push({ role: 'user', content });
-        this.isStreaming = true;
-
-        if (opt?.systemPrompt)
-            provider.systemPrompt = opt.systemPrompt;
-
-        const assistantIndex = this.messages.length;
-        const message: MessageWithMetadata = $state({
-            role: 'assistant',
-            modelName: provider.modelName,
-            content: '', reasoning: '', original: null,
-            state: 'connecting',
-            thinkingTime: 0,
-            totalTime: 0,
-        });
-        this.messages.push(message);
-        opt?.onStateChanged?.('connecting');
-
-        let start = performance.now();
-        let responseStart: number | undefined;
-
-        try {
-            const history = this.messages.slice(0, assistantIndex);
-
-            const ret = await provider.streamCompletion(history, (chunk, type) => {
-                if (!responseStart)
-                    responseStart = performance.now();
-
-                if (type == 'reasoning') {
-                    message.reasoning += chunk;
-                    if (message.state !== 'reasoning') {
-                        message.state = 'reasoning';
-                        opt?.onStateChanged?.('reasoning');
-                    }
-                    message.thinkingTime = performance.now() - responseStart;
-                } else {
-                    message.content += chunk;
-
-                    if (message.state !== 'responding') {
-                        message.state = 'responding';
-                        opt?.onStateChanged?.('responding');
-                    }
-                }
-                message.totalTime = performance.now() - start;
-                return !(opt?.abort?.signal.aborted ?? false);
-            });
-            if (ret) Object.assign(message, ret);
-
-            message.state = 'ok';
-            opt?.onStateChanged?.('ok');
-            return message;
-        } catch (error) {
-            console.error('Session error during execution:', error);
-            message.state = 'error';
-            opt?.onStateChanged?.('error');
-        } finally {
-            this.isStreaming = false;
-        }
-    }
-
-    clearSession() {
-        this.messages = [];
-        this.isStreaming = false;
     }
 }

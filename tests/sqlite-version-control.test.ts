@@ -17,8 +17,9 @@ vi.mock("#lib/Backend.ts", () => ({
     VcsBackend: mocks,
 }));
 
-import type { Commit, VcsCommit, VcsNewCommit, VcsSnapshot } from "#lib/Backend.ts";
-import type { Id } from "#lib/legacy/Schema.ts";
+import type { Commit, VcsCommit, VcsNewCommit } from "#lib/Backend.ts";
+import type { VcsSnapshotInfo } from "#lib/VersionControl.ts";
+import type { Id } from "#lib/Schema.ts";
 import { SqliteVersionControl } from "#lib/VersionControl.ts";
 
 const id = <T>(value: string) => value as Id<T>;
@@ -39,7 +40,7 @@ function getCommit(_docId: string, idValue: string): VcsCommit {
     };
 }
 
-function snapshot(): VcsSnapshot {
+function snapshot(): VcsSnapshotInfo {
     return {
         docId: 'doc',
         initialCommit: id<Commit>('1'),
@@ -48,9 +49,6 @@ function snapshot(): VcsSnapshot {
         checkpointCommit: id<Commit>('2'),
         nextSeq: 3,
         commitCount: 1,
-        source: null as never,
-        target: null as never,
-        chats: [],
     };
 }
 

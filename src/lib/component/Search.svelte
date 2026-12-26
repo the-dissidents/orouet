@@ -1,16 +1,16 @@
 <script lang="ts">
   import { Memorized } from "#lib/details/Memorized.svelte.ts";
-  import type { UnifiedDocumentContext } from "#lib/UnifiedDocumentContext.svelte.ts";
-  import { ButtonStrip, ConfigRow, ConfigTable, StripItem, StripRadioItem } from "@the_dissidents/svelte-ui";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
+  import { ButtonStrip, ConfigRow, ConfigTable, StripItem } from "@the_dissidents/svelte-ui";
   import { findNext, findPrev, replaceAll, replaceCurrent, replaceNext, SearchQuery, setSearchState } from "prosemirror-search";
   import * as z from 'zod/v4-mini';
-  import type UnifiedEditor from "./unifiedview/UnifiedEditor.svelte";
+  import type Editor from "./documentview/Editor.svelte";
   import { _ } from "svelte-i18n";
   import type { Transaction } from "prosemirror-state";
 
   interface Props {
-    context: UnifiedDocumentContext,
-    editor?: UnifiedEditor
+    context: DocumentContext,
+    editor?: Editor
   }
 
   const { context = $bindable(), editor }: Props = $props();

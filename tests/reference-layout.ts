@@ -5,7 +5,7 @@ import type {
     GraphLayoutContext,
     PositionedNode,
 } from "#lib/component/graph/Layout.ts";
-import type { Id } from "#lib/legacy/Schema.ts";
+import type { Id } from "#lib/Schema.ts";
 import { Debug } from "#lib/details/Util.ts";
 import type { Commit } from "#lib/Backend.ts";
 

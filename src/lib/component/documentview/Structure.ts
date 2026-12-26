@@ -1,7 +1,7 @@
 import type { EditorState, Transaction } from "prosemirror-state";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import { canContain, findNodeById, isCluster, makeBlock, makeCluster, makeContainer, type Cluster, type Container, type ContainerType, type Doc } from "#lib/Schema.ts";
-import { leafSelectionAt } from "./commands";
+import { leafSelectionAt } from "./Commands.ts";
 
 export const InsertableContainerTypes: readonly ContainerType[] = [
     'section', 'blockquote', 'dialogue', 'list', 'notes',

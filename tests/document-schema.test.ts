@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod/v4-mini";
 import { Node as PMNode } from "prosemirror-model";
-import { UnifiedDocument } from "#lib/UnifiedDocument.ts";
+import { DocumentData } from "#lib/DocumentData.ts";
 import { DefaultOptions } from "#lib/TextOptions.ts";
 import { PaneSchema, canContain, documentNodes, findNodeById, findNodeByIdPrefix, id, isCluster, makeBlock, makeCluster, makeContainer, makeDoc, validateDocument, type Block, type Container, type Doc } from "#lib/Schema.ts";
 
@@ -13,7 +13,7 @@ function cluster(source: string, target: string, kind: Parameters<typeof makeClu
     return makeCluster([textBlock(source)], [textBlock(target)], kind);
 }
 
-describe("unified document schema", () => {
+describe("document schema", () => {
     it("builds and walks nested containers and paired clusters", () => {
         const h = cluster("Chapter One", "第一章", 'h1');
         const q = cluster("Inside quote", "引文内", 'text');
@@ -89,13 +89,13 @@ describe("unified document schema", () => {
     });
 });
 
-describe("UnifiedDocument codec", () => {
+describe("DocumentData codec", () => {
     it("round-trips content and side metadata", () => {
         const c = cluster("Hello", "你好", 'text');
         const doc = { content: makeDoc([c]), source: { language: ['en', null, null] as ['en', null, null], options: DefaultOptions.en }, target: { language: ['zh', null, 'CN'] as ['zh', null, 'CN'], options: DefaultOptions.zh } };
-        const encoded = z.encode(UnifiedDocument, doc);
+        const encoded = z.encode(DocumentData, doc);
         expect(encoded.content).toMatchObject({ type: 'doc' });
-        const decoded = z.decode(UnifiedDocument, encoded);
+        const decoded = z.decode(DocumentData, encoded);
         expect(decoded.content.eq(doc.content)).toBe(true);
         expect(decoded.source.language).toEqual(['en', null, null]);
         expect(decoded.target.language).toEqual(['zh', null, 'CN']);

@@ -8,29 +8,30 @@ export type NodeViewProps = {
     getPos: () => number | undefined,
 };
 
-export type NodeViewExports = { };
+type NodeViewExports = Record<string, any>;
 
 export function createNodeView<
-    Props extends Record<string, any>, Exports extends NodeViewExports
-> (
+    Props extends Record<string, any>,
+    Exports extends NodeViewExports = NodeViewExports,
+>(
     component: Parameters<typeof mount<Props, Exports>>[0],
-    props: Omit<Props, keyof NodeViewProps>
+    props: Omit<Props, keyof NodeViewProps>,
 ): NodeViewConstructor {
-    class N implements NodeView {
-        constructor(node: Node, view: EditorView, getPos: () => number | undefined) {
-            const p = $state({ ...props, node, view, getPos } as Props & NodeViewProps);
-            this.$props = p;
-            this.component = mount(component, { target: this.dom, props: p });
-        }
-
+    class View implements NodeView {
+        readonly dom = document.createElement('div');
         readonly component: Exports;
         readonly $props: Props & NodeViewProps;
 
-        readonly dom = document.createElement('div');
+        constructor(node: Node, view: EditorView, getPos: () => number | undefined) {
+            this.dom.className = `node-view-root ${node.type.name}-root`;
+            const state = $state({ ...props, node, view, getPos } as Props & NodeViewProps);
+            this.$props = state;
+            this.component = mount(component, { target: this.dom, props: state }) as Exports;
+        }
 
         get contentDOM() {
-            const d = this.dom.querySelector('[data-node-view-content]');
-            return d as HTMLElement ?? undefined;
+            const element = this.dom.querySelector('[data-node-view-content]');
+            return (element as HTMLElement | null) ?? undefined;
         }
 
         update(node: Node) {
@@ -38,9 +39,10 @@ export function createNodeView<
             return true;
         }
 
-        // destroy() {
-        //     unmount(component);
-        // }
+        destroy() {
+            void unmount(this.component);
+        }
     }
-    return (node, view, getPos) => new N(node, view, getPos);
+
+    return (node, view, getPos) => new View(node, view, getPos);
 }

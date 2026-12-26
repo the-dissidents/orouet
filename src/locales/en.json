@@ -11,30 +11,6 @@
     "focusedClusterChanged": "focused cluster changed",
     "has-label": "has label"
   },
-  "chat": {
-    "connecting": "connecting",
-    "create-new-session": "new chat",
-    "current-session": "current session",
-    "done-in-seconds": "done in {s} seconds",
-    "error": "error",
-    "model": "model",
-    "settings": "settings",
-    "success": "success",
-    "thinking-seconds": "thinking ({s} s)",
-    "thought-for-seconds": "thought for {s} s",
-    "type-below-to-start-a-conversation": "type below to start a conversation",
-    "untitled-session": "untitled session"
-  },
-  "chatsettings": {
-    "credentials": "credentials",
-    "delete": "delete",
-    "deleting": "deleting",
-    "key": "key",
-    "key-not-set-d": "API key not set; AI features will be unavailable",
-    "provider": "provider",
-    "save": "save",
-    "saving": "saving"
-  },
   "clusterkind": {
     "category": {
       "common": "common",
@@ -51,9 +27,6 @@
     "speaker": "speaker",
     "stage-direction": "stage direction",
     "text": "text"
-  },
-  "commitlabel": {
-    "agentic-edit": "agentic edit"
   },
   "displayOptions": "display options",
   "emphasisMark": "emphasis mark",

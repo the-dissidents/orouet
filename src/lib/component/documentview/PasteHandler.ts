@@ -1,153 +1,158 @@
-import { Debug, joinArray } from "#lib/details/Util.ts";
-import { parseDOMDoc, PaneSchema, makeCluster, makeBlock, isCluster, Cluster, Block, ClusterKind } from "#lib/legacy/Schema.ts";
-import { Fragment, Slice } from "prosemirror-model";
+import { Fragment, Slice, type Node as PMNode } from "prosemirror-model";
 import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import { isBlock, makeBlock, PaneSchema, type Block } from "#lib/Schema.ts";
 
-function parseHTML(html: string) {
-    const template = document.createElement('template');
-    template.innerHTML = html.trim();
-    return template.content;
+const BLOCK_TAGS = new Set([
+    'p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote',
+    'pre', 'section', 'article', 'header', 'footer', 'tr', 'td', 'th',
+]);
+
+function parseInlineDOM(nodes: Iterable<globalThis.Node>, marks: PMNode['marks'] = []): PMNode[] {
+    const result: PMNode[] = [];
+    for (const node of nodes) {
+        if (node instanceof Text) {
+            if (node.nodeValue) result.push(PaneSchema.text(node.nodeValue, marks));
+        } else if (node instanceof Element) {
+            const tag = node.tagName.toLowerCase();
+            if (tag === 'br') {
+                result.push(PaneSchema.text('\n', marks));
+            } else if (tag === 'em' || tag === 'i') {
+                result.push(...parseInlineDOM(node.childNodes, [...marks, PaneSchema.marks.emphasis.create()]));
+            } else if (tag === 'strong' || tag === 'b') {
+                result.push(...parseInlineDOM(node.childNodes, [...marks, PaneSchema.marks.keyword.create()]));
+            } else if (tag === 'script' || tag === 'style') {
+                continue;
+            } else {
+                result.push(...parseInlineDOMParagraph(node, marks));
+            }
+        }
+    }
+    return result;
 }
 
-function parseClipboard(data: DataTransfer, opts?: { forcePlaintext?: boolean }): Fragment {
-    if (!opts?.forcePlaintext) {
-        const html = data.getData('text/html');
-        if (html) {
-            const parsed = parseDOMDoc(parseHTML(html));
-            console.log('parseClipboard: html', parsed);
+function parseInlineDOMParagraph(node: Element, marks: PMNode['marks']): PMNode[] {
+    return parseInlineDOM(node.childNodes, marks);
+}
 
-            if (parsed.childCount == 0) return Fragment.empty;
-            if (parsed.childCount == 1) {
-                // one single cluster
-                const cluster = parsed.child(0);
-                if (cluster.childCount == 0) return Fragment.empty;
-                if (cluster.childCount == 1) {
-                    const block = cluster.child(0);
-                    return Fragment.from(block.content);
-                }
-                return cluster.content;
+function hasBlockChildren(el: Element): boolean {
+    for (const child of el.children) {
+        if (BLOCK_TAGS.has(child.tagName.toLowerCase())) return true;
+    }
+    return false;
+}
+
+export function parseHTMLToBlocks(root: Element | DocumentFragment): Block[] {
+    const blocks: Block[] = [];
+    let inlineNodes: globalThis.Node[] = [];
+
+    const flush = () => {
+        if (inlineNodes.some((n) => n instanceof Element || (n instanceof Text && n.nodeValue?.trim()))) {
+            blocks.push(makeBlock(parseInlineDOM(inlineNodes)));
+        }
+        inlineNodes = [];
+    };
+
+    const visit = (parent: globalThis.Node) => {
+        for (const child of parent.childNodes) {
+            if (child instanceof Text) {
+                if (child.nodeValue?.trim() || inlineNodes.length > 0) inlineNodes.push(child);
+                continue;
             }
-            // multiple clusters
-            let isSingleBlock = true, hasBlank = false;
-
-            type Group = {
-                blocks: Block[],
-                kind: ClusterKind
-            };
-
-            const grouped: Group[] = [];
-            let currentGroup: Group | undefined;
-            parsed.forEach((c) => {
-                if (c.childCount > 1) {
-                    isSingleBlock = false;
-                    return;
-                }
-                // 1 child
-                Debug.assert(c.childCount == 1);
-                if (c.child(0).content.size == 0) {
-                    hasBlank = true;
-                    if (currentGroup && currentGroup.blocks.length) {
-                        grouped.push(currentGroup);
-                        currentGroup = undefined;
-                    }
-                    return;
-                } else if (currentGroup && currentGroup.kind == c.attrs.kind) {
-                    currentGroup.blocks.push(c.child(0));
+            if (!(child instanceof Element)) continue;
+            const tag = child.tagName.toLowerCase();
+            if (tag === 'br') {
+                inlineNodes.push(child);
+                continue;
+            }
+            if (BLOCK_TAGS.has(tag)) {
+                flush();
+                if (hasBlockChildren(child)) {
+                    visit(child);
                 } else {
-                    if (currentGroup)
-                        grouped.push(currentGroup);
-                    currentGroup = {
-                        blocks: [c.child(0)],
-                        kind: c.attrs.kind
-                    };
+                    const content = parseInlineDOM(child.childNodes);
+                    if (content.length > 0 || tag === 'p' || tag === 'li') blocks.push(makeBlock(content));
                 }
-            });
-            if (currentGroup) grouped.push(currentGroup);
-
-            if (isSingleBlock && hasBlank) {
-                // merge clusters & blocks, use blank <p>s as cluster separator
-                const clusters: Cluster[] = grouped.map((group) =>
-                    makeCluster([makeBlock(joinArray(
-                        group.blocks.map((x) => x.content.content),
-                        [PaneSchema.text('\n')]
-                    ).flat())], group.kind)
-                );
-                return Fragment.from(clusters);
+            } else if (tag === 'ul' || tag === 'ol') {
+                flush();
+                visit(child);
+            } else {
+                inlineNodes.push(child);
             }
-
-            return parsed.content;
         }
-    }
+    };
 
-    const text = data.getData('text/plain').trim();
-    if (text.length == 0) return Fragment.empty;
-
-    if (!text.includes('\n')) {
-        // simple text
-        console.log('parseClipboard: single-block plain text');
-        return Fragment.from(PaneSchema.text(text));
-    }
-
-    const doubleNewlines = [...text.matchAll(/\n\n+/g)].length;
-    if (doubleNewlines > 0) {
-        const paras = text.split(/\n\n+/)
-        console.log('plaintext: using double newline as paragraph markers');
-        return Fragment.from(paras.map(
-            (x) => makeCluster([makeBlock(PaneSchema.text(x.trim()))], 'text')));
-    } else {
-        const paras = text.split(/\n/)
-        console.log('plaintext: using single newline as paragraph markers');
-        return Fragment.from(paras.map(
-            (x) => makeCluster([makeBlock(PaneSchema.text(x.trim()))], 'text')));
-    }
+    visit(root);
+    flush();
+    return blocks;
 }
 
-function doPaste(clipboardData: DataTransfer, view: EditorView, role: 'source' | 'target') {
-    const frag = parseClipboard(clipboardData);
-    if (frag.size == 0) return true;
-    console.log(frag);
+export function parsePlainTextBlocks(text: string): Block[] {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return [];
+    if (!trimmed.includes('\n')) return [makeBlock([PaneSchema.text(trimmed)])];
+    const paragraphs = /\n\s*\n/.test(trimmed)
+        ? trimmed.split(/\n\s*\n+/)
+        : trimmed.split(/\n/);
+    return paragraphs
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0)
+        .map((p) => makeBlock([PaneSchema.text(p)]));
+}
 
-    const tr = view.state.tr.deleteSelection();
-    const multipleClusters = frag.firstChild!.type === PaneSchema.nodes.cluster;
+function blocksFromClipboard(data: DataTransfer): Block[] {
+    const html = data.getData('text/html');
+    if (html) {
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        const blocks = parseHTMLToBlocks(template.content);
+        if (blocks.length > 0) return blocks;
+    }
+    return parsePlainTextBlocks(data.getData('text/plain'));
+}
 
-    if (role == 'source' || !multipleClusters) {
-        tr.replaceSelection(multipleClusters
-            ? new Slice(frag, 2, 2)
-            : new Slice(frag, 0, 0));
-    } else {
-        // in target view, we paste multiple clusters OVER existing content
+function pasteBlocks(view: EditorView, blocks: Block[]): boolean {
+    const state = view.state;
+    const { $from, $to } = state.selection;
+    if (!$from.sameParent($to)) return false;
+    if (!isBlock($from.parent)) return false;
+    if (blocks.length === 0) return true;
 
-        let pos = tr.selection.head;
-        let hasContent = false;
-        for (const cl of frag.content) {
-            let found = false;
-            tr.doc.nodesBetween(pos, tr.doc.content.size, (n, p) => {
-                if (found || p < pos - 2) return false;
-                if (!isCluster(n)) return;
-                if (n.textContent.length > 0) hasContent = true;
-                const pastedCluster = cl as Cluster;
-                tr.replaceWith(p, p + n.nodeSize,
-                    makeCluster(pastedCluster.children, n.attrs.kind, n.attrs.id));
-                found = true;
-                pos = p + cl.nodeSize;
-            });
-            if (!found) break;
-        }
-
-        const sel = TextSelection.near(tr.doc.resolve(pos));
-        if (sel) tr.setSelection(sel);
+    if (blocks.length === 1) {
+        const tr = state.tr.replaceSelection(new Slice(blocks[0].content, 0, 0));
+        view.dispatch(tr.scrollIntoView());
+        return true;
     }
 
+    const blockNode = $from.parent as Block;
+    const blockPos = $from.before($from.depth);
+    const before = blockNode.content.cut(0, $from.parentOffset);
+    const after = blockNode.content.cut($to.parentOffset);
+    const replacement: Block[] = [];
+    if (before.size > 0) replacement.push(makeBlock(before));
+    replacement.push(...blocks);
+    if (after.size > 0) replacement.push(makeBlock(after));
+
+    const tr = state.tr.replaceWith(blockPos, blockPos + blockNode.nodeSize, Fragment.fromArray(replacement));
+    const lastPastedIndex = (before.size > 0 ? 1 : 0) + blocks.length - 1;
+    let pos = blockPos;
+    for (let i = 0; i < lastPastedIndex; i++) {
+        pos += replacement[i].nodeSize;
+    }
+    const selection = TextSelection.near(tr.doc.resolve(pos + replacement[lastPastedIndex].nodeSize - 1), -1);
+    if (selection) tr.setSelection(selection);
     view.dispatch(tr.scrollIntoView());
+    return true;
 }
 
-export const pasteHandler = (role: 'source' | 'target') => new Plugin({
+export const pasteHandler = new Plugin({
     props: {
-        handlePaste(view, event, _slice) {
+        handlePaste(view, event) {
             if (!event.clipboardData) return false;
-            doPaste(event.clipboardData, view, role);
-            return true;
+            const blocks = blocksFromClipboard(event.clipboardData);
+            if (blocks.length === 0) return true;
+            event.preventDefault();
+            return pasteBlocks(view, blocks);
         },
-    }
-})
+    },
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
-import { altArrowDown, altArrowUp, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/unifiedview/commands.ts";
+import { altArrowDown, altArrowUp, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/documentview/Commands.ts";
 import { findNodeById, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Doc, type Cluster as NewCluster } from "#lib/Schema.ts";
 
 function block(text: string): Block {
@@ -31,7 +31,7 @@ function textStartOfCluster(doc: Doc, clusterId: string, side: 'source' | 'targe
     return sidePos + 2; // inside first block
 }
 
-describe("unified editor commands", () => {
+describe("editor commands", () => {
     it("navigates between clusters on the current side", () => {
         const c1 = cluster('c1', 'one', 'uno');
         const c2 = cluster('c2', 'two', 'dos');

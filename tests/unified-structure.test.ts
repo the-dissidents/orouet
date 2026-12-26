@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { canInsertContainerBelow, canTurnClusterIntoContainer, insertContainerBelow, insertListItemBelow, turnClusterIntoContainer } from "#lib/component/unifiedview/structure.ts";
+import { canInsertContainerBelow, canTurnClusterIntoContainer, insertContainerBelow, insertListItemBelow, turnClusterIntoContainer } from "#lib/component/documentview/Structure.ts";
 import { findNodeById, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Cluster, type Doc } from "#lib/Schema.ts";
 
 function block(text: string): Block {

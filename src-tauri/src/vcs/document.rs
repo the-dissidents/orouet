@@ -1,7 +1,5 @@
 #![allow(clippy::missing_errors_doc)]
 
-use std::collections::HashMap;
-
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -10,9 +8,11 @@ use super::db::{
     document_exists, ensure_schema, insert_document, insert_document_unified, insert_root,
     load_children, load_commit, load_summaries_page, new_id, now_ms,
 };
+#[cfg(test)]
+use super::model::ImportDocument;
 use super::model::{
-    BoundaryCondition, HistoryPage, ImportDocument, NewCommit, OpenSnapshot, PathSegment,
-    UpdateAttrs, VcsCommit, VisiblePage,
+    BoundaryCondition, HistoryPage, NewCommit, OpenSnapshot, PathSegment, UpdateAttrs, VcsCommit,
+    VisiblePage,
 };
 use super::path::plan_path;
 use super::visible::{find_boundary, visible_history};
@@ -101,20 +101,6 @@ impl VcsDocument {
 
     pub fn open(path: &str) -> Result<Self, String> {
         open_existing(path)
-    }
-
-    /// Import normalized legacy history into an in-memory SQLite document.
-    pub fn import(document: &ImportDocument) -> Result<Self, String> {
-        let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        ensure_schema(&conn).map_err(|e| e.to_string())?;
-        let (id, initial) = import_document_into(&conn, document)?;
-
-        Ok(Self {
-            id,
-            path: None,
-            initial_commit: initial,
-            conn,
-        })
     }
 
     pub fn snapshot(&self) -> Result<OpenSnapshot, String> {
@@ -291,31 +277,6 @@ impl VcsDocument {
         Ok(())
     }
 
-    pub fn save_checkpoint(
-        &self,
-        current_commit: &str,
-        source: &Value,
-        target: &Value,
-        chats: &Value,
-    ) -> Result<(), String> {
-        let seq = parse_seq(current_commit)?;
-        self.conn
-            .execute(
-                "UPDATE document SET
-                     source_json = ?1, target_json = ?2, chats_json = ?3,
-                     current_commit = ?4, checkpoint_commit = ?4, updated_at = ?5",
-                params![
-                    serde_json::to_string(source).unwrap_or_else(|_| "null".into()),
-                    serde_json::to_string(target).unwrap_or_else(|_| "null".into()),
-                    serde_json::to_string(chats).unwrap_or_else(|_| "[]".into()),
-                    seq,
-                    now_ms()
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
     pub fn convert_to_unified(&mut self, doc: &Value, chats: &Value) -> Result<(), String> {
         let format: i64 = self
             .conn
@@ -432,10 +393,12 @@ fn open_existing(path: &str) -> Result<VcsDocument, String> {
     })
 }
 
+#[cfg(test)]
 pub(super) fn import_document_into(
     conn: &Connection,
     document: &ImportDocument,
 ) -> Result<(String, i64), String> {
+    use std::collections::HashMap;
     let initial = document.initial_commit.as_str();
     let timestamp = now_ms();
     let root = insert_root(conn, timestamp).map_err(|e| e.to_string())?;

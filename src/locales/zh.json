@@ -11,30 +11,6 @@
     "focusedClusterChanged": "焦点段变化",
     "has-label": "带有标签"
   },
-  "chat": {
-    "connecting": "正在连接",
-    "create-new-session": "新建聊天",
-    "current-session": "当前对话",
-    "done-in-seconds": "用时 {s} 秒",
-    "error": "错误",
-    "model": "当前模型",
-    "settings": "设置",
-    "success": "成功",
-    "thinking-seconds": "正在思考（{s} 秒）",
-    "thought-for-seconds": "已思考 {s} 秒",
-    "type-below-to-start-a-conversation": "在下方输入指令，开始新的对话",
-    "untitled-session": "未命名聊天"
-  },
-  "chatsettings": {
-    "credentials": "凭证",
-    "delete": "删除",
-    "deleting": "删除中",
-    "key": "密钥",
-    "key-not-set-d": "未设置API密钥，将无法使用AI功能",
-    "provider": "提供商",
-    "save": "保存",
-    "saving": "保存中"
-  },
   "clusterkind": {
     "category": {
       "common": "常见",
@@ -51,9 +27,6 @@
     "speaker": "说话者",
     "stage-direction": "舞台指示",
     "text": "文本"
-  },
-  "commitlabel": {
-    "agentic-edit": "智能体编辑"
   },
   "displayOptions": "显示设置",
   "emphasisMark": "着重号",

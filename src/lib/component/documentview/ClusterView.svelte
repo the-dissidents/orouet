@@ -1,108 +1,115 @@
 <script lang="ts">
-  import type { NodeViewProps } from "#lib/details/NodeView.svelte.ts";
-  import NodeViewContent from "#lib/details/NodeViewContent.svelte";
   import { Debug } from "#lib/details/Util.ts";
-  import { PaneSchema, type Cluster } from "#lib/legacy/Schema.ts";
-  import type { PaneContext } from "./DocView.svelte";
+  import type { NodeViewProps } from "#lib/details/NodeView.svelte.ts";
+  import { containerAncestorCount, PaneSchema, type Cluster, type Doc } from "#lib/Schema.ts";
+  import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
+  import { FeatherIcon, Heading1Icon, Heading2Icon, Heading3Icon, Heading4Icon, Heading5Icon, Heading6Icon, MegaphoneIcon, SpotlightIcon, TextAlignStartIcon } from "@lucide/svelte";
+  import NodeViewContent from "#lib/details/NodeViewContent.svelte";
+  import { openLeafMenu } from "./Menus.ts";
+  import { _ } from "svelte-i18n";
 
   interface Props extends NodeViewProps {
-    context: PaneContext;
     node: Cluster;
+    dc: DocumentContext;
   }
 
-  const { node }: Props = $props();
-  $effect(() => Debug.assert(node.type == PaneSchema.nodes.cluster));
+  const { node, view, getPos, dc }: Props = $props();
+  $effect(() => Debug.assert(node.type === PaneSchema.nodes.cluster));
+
+  const kind = $derived(node.attrs.kind);
+  const active = $derived(dc.currentCluster === node.attrs.id);
+  const depth = $derived.by(() => {
+    const pos = getPos();
+    return pos === undefined ? 0 : containerAncestorCount(view.state.doc as Doc, pos);
+  });
 </script>
 
-<div class="container">
-  <NodeViewContent contentsOnly={false} data-cluster-kind={node.attrs.kind} />
+<div class="cluster-row" data-kind={kind} style="--depth: {depth}">
+  <div class="gutter" class:current={active} contenteditable="false">
+    <div class="gutter-inner">
+      <button
+        type="button"
+        class="gutter-button"
+        title={$_(`clusterkind.${kind}`)}
+        onclick={(event) => {
+          event.preventDefault();
+          const pos = getPos();
+          if (pos !== undefined) void openLeafMenu(view, pos, node);
+        }}
+      >
+        {#if kind === 'h1'}
+          <Heading1Icon />
+        {:else if kind === 'h2'}
+          <Heading2Icon />
+        {:else if kind === 'h3'}
+          <Heading3Icon />
+        {:else if kind === 'h4'}
+          <Heading4Icon />
+        {:else if kind === 'h5'}
+          <Heading5Icon />
+        {:else if kind === 'h6'}
+          <Heading6Icon />
+        {:else if kind === 'text'}
+          <TextAlignStartIcon />
+        {:else if kind === 'speaker'}
+          <MegaphoneIcon />
+        {:else if kind === 'stage-direction'}
+          <SpotlightIcon />
+        {:else if kind === 'poetry'}
+          <FeatherIcon />
+        {:else}
+          {kind satisfies never}
+        {/if}
+      </button>
+    </div>
+  </div>
+  <NodeViewContent class="cluster-content" />
 </div>
 
-<style lang='scss'>
-  @use "@the_dissidents/svelte-ui/uchu";
-  @use "../../../util.scss" as *;
-
-  %heading {
-    line-height: 1.25;
-    margin-top: 0.5em;
-    margin-bottom: 0.25em;
-    page-break-after: avoid;
+<style lang="scss">
+  .cluster-row {
+    display: contents;
   }
 
-  .container {
-    position: relative;
-    padding-block: 5px;
+  .gutter {
+    grid-column: 1;
+    display: flex;
+    justify-content: flex-end;
+    align-self: stretch;
+    margin: 3px 0;
+    border-right: 2px solid transparent;
+    user-select: none;
+
+    &.current {
+      border-right-color: var(--accent1-border-light);
+    }
   }
 
-  :global(.ProseMirror div:not(:first-child) > .container) {
-    border-top: 1px dashed;
-    @include colors(border-color, #ccc, #555);
+  .gutter-inner {
+    align-self: flex-start;
+    position: sticky;
+    top: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 4px 4px 0 0;
   }
 
-  :global [data-cluster-kind] {
-    &[data-cluster-kind="h1"] [data-block] {
-      @extend %heading;
-      font-weight: 600;
-      font-size: 160%;
-      letter-spacing: -0.015em;
-      text-align: center !important;
+  .gutter-button {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 2px;
+    background: transparent;
+    box-shadow: none;
+    color: gray;
+
+    :global(.lucide) {
+      width: 16px;
+      height: 16px;
     }
 
-    &[data-cluster-kind="h2"] [data-block] {
-      @extend %heading;
-      font-weight: 600;
-      font-size: 145%;
-    }
-
-    &[data-cluster-kind="h3"] [data-block] {
-      @extend %heading;
-      font-weight: 600;
-      font-size: 130%;
-    }
-
-    &[data-cluster-kind="h4"] [data-block] {
-      @extend %heading;
-      font-weight: 600;
-      font-size: 115%;
-      text-align: center !important;
-    }
-
-    &[data-cluster-kind="h5"] [data-block] {
-      @extend %heading;
-      font-weight: 600;
-      font-size: 100%;
-      letter-spacing: 0.06em;
-    }
-
-    &[data-cluster-kind="h6"] [data-block] {
-      @extend %heading;
-      font-size: 87.5%;
-      font-family: sans-serif;
-      letter-spacing: 0.06em;
-      font-weight: 500;
-    }
-
-    &[data-cluster-kind="blockquote"] {
-      font-size: 95%;
-      border-radius: 5px;
-      margin-inline: 1em;
-    }
-
-    &[data-cluster-kind="speaker"] [data-block] {
-      font-variant: small-caps;
-      padding-left: 0;
-      // margin-left: -0.5em;
-    }
-
-    &[data-cluster-kind="stage-direction"] [data-block] {
-      font-style: italic;
-      opacity: 0.8;
-      padding-block: 2px;
-    }
-
-    &[data-cluster-kind="poetry"] {
-      margin-left: 1em;
-      text-indent: 2em hanging each-line
+    &:hover {
+      color: var(--accent1-border);
     }
   }
 </style>

@@ -1,6 +1,6 @@
 import * as z from "zod/v4-mini";
 import { Doc } from "./Schema.ts";
-import { LocaleId } from "./TextSchema.ts";
+import { LocaleId } from "./LocaleId.ts";
 import { TextOptions } from "./TextOptions.ts";
 
 export const SideMeta = z.object({
@@ -10,10 +10,10 @@ export const SideMeta = z.object({
 
 export type SideMeta = z.infer<typeof SideMeta>;
 
-export const UnifiedDocument = z.object({
+export const DocumentData = z.object({
     content: Doc,
     source: SideMeta,
     target: SideMeta,
 });
 
-export type UnifiedDocument = z.infer<typeof UnifiedDocument>;
+export type DocumentData = z.infer<typeof DocumentData>;

@@ -2,14 +2,14 @@
   import { TextInitialIcon, GitGraphIcon, FlaskConicalIcon, SearchIcon } from '@lucide/svelte';
   import { ButtonStrip, Resizer, StripItem, StripRadioItem, Tooltip } from '@the_dissidents/svelte-ui';
 
-  import { UnifiedDocumentContext } from '#lib/UnifiedDocumentContext.svelte.ts';
-  import { documentNodes, enclosingCluster, enclosingSide, isBlock, isCluster, PaneSchema } from '#lib/Schema.ts';
+  import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
+  import { documentNodes, enclosingCluster, enclosingSide, isCluster, PaneSchema } from '#lib/Schema.ts';
   import { Backend } from '#lib/Backend.ts';
   import type { Selection } from 'prosemirror-state';
 
   import { Memorized } from '#lib/details/Memorized.svelte.ts';
 
-  import Editor from '#lib/component/unifiedview/UnifiedEditor.svelte';
+  import Editor from '#lib/component/documentview/Editor.svelte';
   import DisplayOptions from '#lib/component/DisplayOptions.svelte';
   import CommitGraph from '#lib/component/graph/CommitGraph.svelte';
   import LocaleSelect from '#lib/component/LocaleSelect.svelte';
@@ -38,7 +38,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getVersion } from '@tauri-apps/api/app';
 
-  let ctx = $state<UnifiedDocumentContext>();
+  let ctx = $state<DocumentContext>();
 
   let rightPane: HTMLElement | undefined = $state();
   let page: 'format' | 'graph' | 'test' | 'search' = $state('graph');
@@ -47,7 +47,6 @@
   let editor = $state<Editor>();
 
   const rightSize = Memorized.$('right-size', z.string(), '33vw');
-  const activeSide = $derived(editor?.activeSide());
   const selection = $derived(editor?.selection());
 
   type SelectionInfo = {
@@ -81,7 +80,7 @@
     }
   });
 
-  function describeSelection(dc: UnifiedDocumentContext, sel: Selection): SelectionInfo {
+  function describeSelection(dc: DocumentContext, sel: Selection): SelectionInfo {
     const doc = dc.content;
     const head = sel.$head;
     const cluster = enclosingCluster(doc, sel.from);
@@ -129,7 +128,7 @@
       wait(500),
       Memorized.init(),
     ]);
-    ctx = await UnifiedDocumentContext.createDemo(text.trim().split('\n\n'));
+    ctx = await DocumentContext.createDemo(text.trim().split('\n\n'));
     ctx.source.language = ['de', null, null];
   }
 
@@ -189,12 +188,12 @@
     // document's state before replacing the open connection.
     await ctx?.flush();
     if (file.endsWith('.orouet')) {
-      ctx = await UnifiedDocumentContext.open(file);
+      ctx = await DocumentContext.open(file);
     } else {
       // Legacy .orz archives are imported into an in-memory SQLite document;
       // saving with a .orouet path persists them in the new format.
       const data = await Backend.readCompressed(file);
-      ctx = await UnifiedDocumentContext.importLegacy(JSON.parse(data));
+      ctx = await DocumentContext.importLegacy(JSON.parse(data));
     }
     status = $_('msg.opened', { values: { file } });
   }

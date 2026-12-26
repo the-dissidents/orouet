@@ -14,7 +14,6 @@
     "fs:allow-appconfig-read-recursive",
     "fs:allow-appconfig-write-recursive",
     "dialog:default",
-    "log:default",
-    "keyring:default"
+    "log:default"
   ]
 }

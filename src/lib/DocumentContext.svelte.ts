@@ -1,83 +1,33 @@
 import { EventHost } from "@the_dissidents/svelte-ui";
-import { Debug, range } from "./details/Util";
-import { Doc, Id, id, makeBlock, makeCluster, makeDoc, PaneSchema, type Cluster } from "./legacy/Schema";
-import { VcsBackend, type Commit, type DeltaCommit, type Docs, type StepsJson, type Transforms, type VcsSnapshot } from "./Backend";
+import * as z from "zod/v4-mini";
 import { Step, Transform } from "prosemirror-transform";
-import { DefaultOptions } from "./TextOptions";
-import { ChatSession } from "./llm/ChatSession.svelte";
-import { normalizeLegacyImport } from "./LegacyImport";
-import { SqliteVersionControl } from "./VersionControl";
-import { LocaleId, Text } from "./TextSchema";
+import { Debug } from "./details/Util.ts";
+import { VcsBackend, type Commit, type DeltaCommit, type StepsJson, type VcsSnapshot } from "./Backend.ts";
+import { ChatSession } from "./llm/ChatSession.svelte.ts";
+import { convertLegacyDocument } from "./LegacyConvert.ts";
+import { normalizeLegacyImport } from "./LegacyImport.ts";
+import { makeBlock, makeCluster, makeDoc, PaneSchema, type Cluster, type Doc, type Id } from "./Schema.ts";
+import { SerializedChatSession } from "./llm/ChatSchema.ts";
+import { DefaultOptions } from "./TextOptions.ts";
+import { LocaleId } from "./LocaleId.ts";
+import { Text as LegacyText } from "./legacy/TextSchema.ts";
+import { type SideMeta, type DocumentData } from "./DocumentData.ts";
+import { SqliteVersionControl } from "./VersionControl.ts";
 
-export { LocaleId, Text };
-
-function transformToSteps(tr?: Transform): StepsJson | undefined {
-    return tr ? {
+function transformToSteps(tr: Transform): StepsJson | undefined {
+    if (tr.steps.length === 0) return undefined;
+    return {
         steps: tr.steps.map((s) => s.toJSON()),
         invertedSteps: tr.steps.map(
-            (s, i) => s.invert(tr!.docs[i]).toJSON()
-        ).reverse()
-    } : undefined;
-}
-
-export function balanceTargetClusters(source: Doc, targetTr: Transform) {
-    let modified: boolean;
-    do {
-        const target = targetTr.doc as Doc;
-        modified = false;
-        target.forEach((c, offset, i) => {
-            if (modified) return;
-
-            const sc = source.maybeChild(i);
-            if (!sc) {
-                console.log('deleting', c.attrs.id, i);
-                targetTr.delete(offset, offset + c.nodeSize);
-                modified = true;
-                return;
-            }
-            if (sc.attrs.id !== c.attrs.id) {
-                let found = -1;
-                for (let j = i+1; j < source.childCount; j++)
-                    if (source.child(j).attrs.id == c.attrs.id) {
-                        found = j;
-                        break;
-                    }
-
-                if (found < 0) {
-                    console.log('deleting', c.attrs.id, i);
-                    targetTr.delete(offset, offset + c.nodeSize);
-                } else {
-                    // add the corresponding (found - i) clusters
-                    console.log('inserting clusters', i, found);
-                    targetTr.insert(offset, [...range(i, found)].map((k) => {
-                        const sc = source.child(k);
-                        return makeCluster([makeBlock([])], sc.attrs.kind, sc.attrs.id);
-                    }));
-                }
-
-                modified = true;
-                return;
-            }
-        });
-    } while (modified);
-
-    // add any missing clusters at the end
-    const target = targetTr.doc as Doc;
-    if (target.childCount < source.childCount) {
-        console.log('inserting ending', target.childCount, source.childCount);
-        targetTr.insert(target.content.size,
-            [...range(target.childCount, source.childCount)].map((i) => {
-                const sc = source.child(i);
-                return makeCluster([makeBlock([])], sc.attrs.kind, sc.attrs.id);
-            }));
-    }
-
-    return targetTr;
+            (s, i) => s.invert(tr.docs[i]).toJSON(),
+        ).reverse(),
+    };
 }
 
 export class DocumentContext {
-    readonly source: Text;
-    readonly target: Text;
+    content: Doc;
+    source: SideMeta;
+    target: SideMeta;
 
     currentCluster = $state<Id<Cluster>>();
     currentDiffCommit = $state<Id<Commit>>();
@@ -93,47 +43,53 @@ export class DocumentContext {
     get commitCount() { return this.#vc.commitCount; }
     get docId() { return this.#vc.docId; }
 
-    /** Used to notify editors to apply transforms *before* `source` or `target` changes. Dispatched by this class. */
-    readonly onTransform = new EventHost<[cid: Id<Commit>, ts: Partial<Transforms>]>();
+    /** Dispatched when a transform is applied externally. Editors update their state from the steps. */
+    readonly onTransform = new EventHost<[cid: Id<Commit>, tr: Transform]>();
 
-    /** Fired after `source` or `target` changed. Dispatched by the editors.  */
+    /** Fired after the document content changed. */
     readonly onDocumentChanged = new EventHost<[]>();
 
     private constructor(
-        source: Text,
-        target: Text,
+        document: DocumentData,
         vc: SqliteVersionControl,
         currentCommit: Id<Commit>,
         chats: ChatSession[] = [],
     ) {
-        Debug.assert(source.content.type === PaneSchema.topNodeType);
-        Debug.assert(target.content.type === PaneSchema.topNodeType);
+        Debug.assert(document.content.type === PaneSchema.topNodeType);
 
-        const clustersMatch =
-            source.content.childCount === target.content.childCount
-            && [...range(0, source.content.childCount)].every((i) =>
-                source.content.child(i).attrs.id === target.content.child(i).attrs.id);
-
-        if (!clustersMatch) {
-            console.warn("repairing document, history may be lost");
-            const tr = balanceTargetClusters(source.content, new Transform(target.content));
-            target.content = tr.doc as Doc;
-        }
-
-        this.source = $state(source);
-        this.target = $state(target);
+        this.source = $state(document.source);
+        this.target = $state(document.target);
+        this.content = $state.raw(document.content);
         this.#vc = vc;
         this.#currentCommit = $state(currentCommit);
         this.#chats = chats;
     }
 
     static async open(path: string) {
-        return await DocumentContext.#fromSnapshot(await VcsBackend.open(path));
+        let snapshot: VcsSnapshot;
+        try {
+            snapshot = await VcsBackend.open(path);
+        } catch {
+            snapshot = await DocumentContext.#convertLegacyOpen(path);
+        }
+        return await DocumentContext.#fromSnapshot(snapshot);
+    }
+
+    static async #convertLegacyOpen(path: string) {
+        const legacy = await VcsBackend.openLegacy(path);
+        const converted = convertLegacyDocument(legacy.source.content, legacy.target.content);
+        for (const warning of converted.warnings) console.warn(warning);
+        const document: DocumentData = {
+            content: converted.doc,
+            source: { language: legacy.source.language, options: legacy.source.options },
+            target: { language: legacy.target.language, options: legacy.target.options },
+        };
+        return await VcsBackend.convertLegacy(document, legacy.chats);
     }
 
     static async createDemo(clusters: string[]) {
-        const { source, target } = DocumentContext.#demoTexts(clusters);
-        const snapshot = await VcsBackend.create(source, target, []);
+        const document = DocumentContext.#demoDocument(clusters);
+        const snapshot = await VcsBackend.create(document, []);
         return DocumentContext.#fromSnapshot(snapshot);
     }
 
@@ -144,58 +100,75 @@ export class DocumentContext {
     static async importLegacy(source: unknown) {
         const { document, warnings } = normalizeLegacyImport(source);
         for (const warning of warnings) console.warn(warning);
-        return await DocumentContext.#fromSnapshot(await VcsBackend.importLegacy(document));
+        const legacySource = z.decode(LegacyText, document.source);
+        const legacyTarget = z.decode(LegacyText, document.target);
+        const converted = convertLegacyDocument(legacySource.content, legacyTarget.content);
+        for (const warning of converted.warnings) console.warn(warning);
+        const documentData: DocumentData = {
+            content: converted.doc,
+            source: { language: legacySource.language, options: legacySource.options },
+            target: { language: legacyTarget.language, options: legacyTarget.options },
+        };
+        const chats = z.decode(z.array(SerializedChatSession), document.chats);
+        const snapshot = await VcsBackend.create(documentData, chats);
+        return DocumentContext.#fromSnapshot(snapshot);
     }
 
     static async #fromSnapshot(snapshot: VcsSnapshot) {
-        const source = snapshot.source;
-        const target = snapshot.target;
         const chats = snapshot.chats.map((x) => ChatSession.deserialize(x));
         const vc = new SqliteVersionControl(snapshot);
         // `addAttr` targets the latest commit; keep it resident so saving works
         // before the graph has loaded its first window.
         await vc.get(snapshot.latestCommit);
-        const ctx = new DocumentContext(
-            source, target, vc,
-            snapshot.currentCommit,
-            chats,
-        );
-        ctx.#path = snapshot.path ?? undefined;
+
+        let content = snapshot.doc.content;
+        let source = snapshot.doc.source;
+        let target = snapshot.doc.target;
 
         // The checkpoint may lag behind currentCommit after a crash. Replay
         // only the commits between checkpoint and current.
         if (snapshot.checkpointCommit !== snapshot.currentCommit) {
-            const trs = await ctx.#pathTransform(
-                snapshot.checkpointCommit,
-                snapshot.currentCommit,
-            );
-            if (trs) {
-                ctx.source.content = trs.source.doc as Doc;
-                ctx.target.content = trs.target.doc as Doc;
+            const segments = await vc.planPath(snapshot.checkpointCommit, snapshot.currentCommit);
+            const tr = new Transform(content);
+            for (const segment of segments) {
+                const steps = segment.direction === 'backward'
+                    ? segment.doc?.invertedSteps
+                    : segment.doc?.steps;
+                for (const raw of steps ?? []) tr.step(Step.fromJSON(PaneSchema, raw));
             }
+            content = tr.doc as Doc;
         }
+
+        const ctx = new DocumentContext(
+            { content, source, target },
+            vc,
+            snapshot.currentCommit,
+            chats,
+        );
+        ctx.#path = snapshot.path ?? undefined;
         return ctx;
     }
 
-    static #demoTexts(s: string[]) {
-        const clusters = s.map((x) => {
-            const _id = id<Cluster>();
-            return [
-                makeCluster([makeBlock(PaneSchema.text(x.trim()))], 'text', _id),
-                makeCluster([makeBlock([])], 'text', _id),
-            ];
+    static #demoDocument(clusters: string[]): DocumentData {
+        const nodes = clusters.map((text, i) => {
+            const _id = `demo-${i}` as Id<Cluster>;
+            return makeCluster(
+                [makeBlock(PaneSchema.text(text.trim()))],
+                [makeBlock()],
+                'text',
+                _id,
+            );
         });
         return {
+            content: makeDoc(nodes),
             source: {
-                content: makeDoc(clusters.map((x) => x[0])),
-                options: DefaultOptions.en,
                 language: ['en', null, null] as LocaleId,
-            } satisfies Text,
+                options: DefaultOptions.en,
+            },
             target: {
-                content: makeDoc(clusters.map((x) => x[1])),
-                options: DefaultOptions.zh,
                 language: ['zh', null, 'CN'] as LocaleId,
-            } satisfies Text,
+                options: DefaultOptions.zh,
+            },
         };
     }
 
@@ -211,92 +184,65 @@ export class DocumentContext {
         await this.#vc.flush();
     }
 
-    /** If clusters are added to or removed from source, this will automatically apply corresponding changes in target */
     addTransform(
-        trs: Partial<Transforms>,
+        tr: Transform,
         opts?: {
-            cid?: Id<DeltaCommit>,
-            /** if true, the editor is already at a state where the transforms have been applied, and the `Text.content`s have already been modified (happens when the transform comes from user edit) */
-            internal?: boolean
-        }
+            cid?: Id<DeltaCommit>;
+            /** The editor already applied the transform and updated `content`. */
+            internal?: boolean;
+        },
     ) {
-        Debug.assert(!!(trs.source?.steps.length || trs.target?.steps.length));
+        if (tr.steps.length === 0) return;
 
         const _id = opts?.cid ?? this.#vc.nextCommitId() as Id<DeltaCommit>;
-        if (trs.source) {
-            const newTr = new Transform(trs.target?.doc ?? this.target.content);
-            balanceTargetClusters(trs.source.doc as Doc, newTr);
-            if (newTr.docChanged) {
-                if (!trs.target) {
-                    trs.target = newTr;
-                } else {
-                    for (const step of newTr.steps)
-                        trs.target?.step(step);
-                }
-                if (opts?.internal)
-                    this.onTransform.dispatch(_id, { target: newTr });
-            }
-        }
-
         const timestamp = Math.max(Date.now(), this.#lastTimestamp + 1);
         this.#lastTimestamp = timestamp;
         this.#vc.append({
             id: _id,
             attrs: {
                 timestamp,
-                currentCluster: this.currentCluster
+                currentCluster: this.currentCluster,
             },
-            source: transformToSteps(trs.source),
-            target: transformToSteps(trs.target),
-            parent: this.#currentCommit
+            doc: transformToSteps(tr),
+            parent: this.#currentCommit,
         });
-        console.log(`created commit ${_id} with ${trs.source?.steps.length ?? 0}/${trs.target?.steps.length ?? 0} steps`);
 
-        if (!opts?.internal) this.onTransform.dispatch(_id, trs);
+        if (!opts?.internal) {
+            this.content = tr.doc as Doc;
+            this.onTransform.dispatch(_id, tr);
+            this.onDocumentChanged.dispatch();
+        }
         this.#currentCommit = _id;
     }
 
     async revertTo(cid: Id<Commit>) {
         await this.#vc.flush();
-        const result = await this.#pathTransform(this.#currentCommit, cid);
-        Debug.assert(!!result);
-        this.onTransform.dispatch(cid, result);
+        const tr = await this.#pathTransform(this.#currentCommit, cid);
+        Debug.assert(!!tr);
+        this.content = tr.doc as Doc;
+        this.onTransform.dispatch(cid, tr);
+        this.onDocumentChanged.dispatch();
         this.#currentCommit = cid;
         this.#vc.setCurrent(cid);
     }
 
-    async getDocsAtCommit(cid: Id<Commit>) {
+    async getDocAtCommit(cid: Id<Commit>) {
         await this.#vc.flush();
-        const result = await this.#pathTransform(this.#currentCommit, cid);
-        Debug.assert(!!result);
-        return {
-            source: result.source.doc as Doc,
-            target: result.target.doc as Doc
-        } satisfies Docs;
+        const tr = await this.#pathTransform(this.#currentCommit, cid);
+        Debug.assert(!!tr);
+        return tr.doc as Doc;
     }
 
-    async #pathTransform(from: Id<Commit>, to: Id<Commit>): Promise<Transforms | null> {
+    async #pathTransform(from: Id<Commit>, to: Id<Commit>): Promise<Transform> {
         const segments = await this.#vc.planPath(from, to);
-        const result: Transforms = {
-            source: new Transform(this.source.content),
-            target: new Transform(this.target.content),
-        };
-
+        const tr = new Transform(this.content);
         for (const segment of segments) {
-            const sourceSteps = segment.direction === 'backward'
-                ? segment.source?.invertedSteps
-                : segment.source?.steps;
-            const targetSteps = segment.direction === 'backward'
-                ? segment.target?.invertedSteps
-                : segment.target?.steps;
-
-            for (const raw of sourceSteps ?? [])
-                result.source.step(Step.fromJSON(PaneSchema, raw));
-            for (const raw of targetSteps ?? [])
-                result.target.step(Step.fromJSON(PaneSchema, raw));
+            const steps = segment.direction === 'backward'
+                ? segment.doc?.invertedSteps
+                : segment.doc?.steps;
+            for (const raw of steps ?? []) tr.step(Step.fromJSON(PaneSchema, raw));
         }
-
-        return result;
+        return tr;
     }
 
     async save() {
@@ -304,8 +250,7 @@ export class DocumentContext {
         await VcsBackend.saveCheckpoint(
             this.docId,
             this.#currentCommit,
-            this.source,
-            this.target,
+            { content: this.content, source: this.source, target: this.target },
             this.#chats.map((x) => x.serialize()),
         );
         this.#vc.addAttr({ fileSaved: true });
@@ -317,8 +262,7 @@ export class DocumentContext {
         await VcsBackend.saveCheckpoint(
             this.docId,
             this.#currentCommit,
-            this.source,
-            this.target,
+            { content: this.content, source: this.source, target: this.target },
             this.#chats.map((x) => x.serialize()),
         );
         await VcsBackend.saveAs(this.docId, path);

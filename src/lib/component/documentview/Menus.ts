@@ -3,7 +3,7 @@ import { NodeSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { canContain, ClusterKind, ClusterKindCategories, ContainerTypes, type BlockNode, type Cluster, type Container, type ContainerType, type Doc } from "#lib/Schema.ts";
 import { $_ } from "#lib/I18n.ts";
-import { InsertableContainerTypes, canInsertContainerBelow, canInsertListItemBelow, canTurnClusterIntoContainer, insertContainerBelow, insertListItemBelow, turnClusterIntoContainer } from "./structure.ts";
+import { InsertableContainerTypes, canInsertContainerBelow, canInsertListItemBelow, canTurnClusterIntoContainer, insertContainerBelow, insertListItemBelow, turnClusterIntoContainer } from "./Structure.ts";
 
 function selectNode(view: EditorView, pos: number) {
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));

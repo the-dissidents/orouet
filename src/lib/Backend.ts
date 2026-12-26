@@ -1,12 +1,10 @@
 import * as z from "zod/v4-mini";
-import { Text } from "./TextSchema";
-import { UnifiedDocument } from "./UnifiedDocument.ts";
-import { Id, type Cluster, type Doc } from "./legacy/Schema";
+import { Text } from "./legacy/TextSchema.ts";
+import { DocumentData } from "./DocumentData.ts";
+import { Id, type Cluster } from "./Schema.ts";
 import { SerializedChatSession } from "./llm/ChatSchema";
-import type { Transform } from "prosemirror-transform";
 import type { BoundaryCondition } from "./Boundary";
 import { invoke } from "@tauri-apps/api/core";
-import { getPassword, setPassword, deletePassword } from "tauri-plugin-keyring-api";
 
 export const Backend = {
     async saveCompressed(path: string, content: string) {
@@ -96,17 +94,7 @@ export const VcsCommit = z.discriminatedUnion('type', [
     MergeCommit,
 ]);
 
-export type Docs = {
-    source: Doc;
-    target: Doc;
-};
-
-export type Transforms = {
-    source: Transform;
-    target: Transform;
-};
-
-export const VcsSnapshot = z.object({
+export const VcsLegacySnapshot = z.object({
     docId: z.string(),
     path: z.optional(z.nullable(z.string())),
     initialCommit: Id<Commit>(),
@@ -120,9 +108,9 @@ export const VcsSnapshot = z.object({
     chats: z.array(SerializedChatSession),
 });
 
-export type VcsSnapshot = z.infer<typeof VcsSnapshot>;
+export type VcsLegacySnapshot = z.infer<typeof VcsLegacySnapshot>;
 
-export const VcsUnifiedSnapshot = z.object({
+export const VcsSnapshot = z.object({
     docId: z.string(),
     path: z.optional(z.nullable(z.string())),
     initialCommit: Id<Commit>(),
@@ -132,11 +120,11 @@ export const VcsUnifiedSnapshot = z.object({
     nextSeq: z.number(),
     commitCount: z.number(),
     format: z.literal(2),
-    doc: UnifiedDocument,
+    doc: DocumentData,
     chats: z.array(SerializedChatSession),
 });
 
-export type VcsUnifiedSnapshot = z.infer<typeof VcsUnifiedSnapshot>;
+export type VcsSnapshot = z.infer<typeof VcsSnapshot>;
 
 export const VcsHistoryPage = z.object({
     summaries: z.array(VcsCommit),
@@ -204,31 +192,16 @@ export type VcsImportDocument = z.input<typeof VcsImportDocument>;
 
 export const VcsBackend = {
     async create(
-        source: Text,
-        target: Text,
+        doc: DocumentData,
         chats: SerializedChatSession[],
         path?: string,
     ) {
         const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_create', {
             path: path ?? null,
-            source: z.encode(Text, source),
-            target: z.encode(Text, target),
+            doc: z.encode(DocumentData, doc),
             chats,
         });
         return z.decode(VcsSnapshot, data);
-    },
-
-    async createUnified(
-        doc: UnifiedDocument,
-        chats: SerializedChatSession[],
-        path?: string,
-    ) {
-        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_create_unified', {
-            path: path ?? null,
-            doc: z.encode(UnifiedDocument, doc),
-            chats,
-        });
-        return z.decode(VcsUnifiedSnapshot, data);
     },
 
     async open(path: string) {
@@ -236,27 +209,15 @@ export const VcsBackend = {
         return z.decode(VcsSnapshot, data);
     },
 
-    async openUnified(path: string) {
-        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_open', {path});
-        return z.decode(VcsUnifiedSnapshot, data);
+    async openLegacy(path: string) {
+        const data = await invoke<z.input<typeof VcsLegacySnapshot>>('vcs_open', {path});
+        return z.decode(VcsLegacySnapshot, data);
     },
 
-    async convertToUnified(doc: UnifiedDocument, chats: SerializedChatSession[]) {
-        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_convert_to_unified', {
-            doc: z.encode(UnifiedDocument, doc),
+    async convertLegacy(doc: DocumentData, chats: SerializedChatSession[]) {
+        const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_convert_legacy', {
+            doc: z.encode(DocumentData, doc),
             chats,
-        });
-        return z.decode(VcsUnifiedSnapshot, data);
-    },
-
-    async importLegacy(document: VcsImportDocument) {
-        const decoded = z.decode(VcsImportDocument, document);
-        const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_import', {
-            document: {
-                ...decoded,
-                source: z.encode(Text, decoded.source),
-                target: z.encode(Text, decoded.target),
-            },
         });
         return z.decode(VcsSnapshot, data);
     },
@@ -325,29 +286,13 @@ export const VcsBackend = {
     async saveCheckpoint(
         docId: string,
         currentCommit: string,
-        source: Text,
-        target: Text,
+        doc: DocumentData,
         chats: SerializedChatSession[],
     ) {
         await invoke<void>('vcs_save_checkpoint', {
             docId,
             currentCommit,
-            source: z.encode(Text, source),
-            target: z.encode(Text, target),
-            chats,
-        });
-    },
-
-    async saveCheckpointUnified(
-        docId: string,
-        currentCommit: string,
-        doc: UnifiedDocument,
-        chats: SerializedChatSession[],
-    ) {
-        await invoke<void>('vcs_save_checkpoint_unified', {
-            docId,
-            currentCommit,
-            doc: z.encode(UnifiedDocument, doc),
+            doc: z.encode(DocumentData, doc),
             chats,
         });
     },
@@ -366,24 +311,5 @@ export const VcsBackend = {
         const data = await invoke<z.input<typeof VcsSnapshot>>('vcs_save_as', {docId, path});
         return z.decode(VcsSnapshot, data);
     },
-
-    async saveAsUnified(docId: string, path: string) {
-        const data = await invoke<z.input<typeof VcsUnifiedSnapshot>>('vcs_save_as', {docId, path});
-        return z.decode(VcsUnifiedSnapshot, data);
-    },
 }
 
-export const Secrets = {
-    async get(name: string) {
-        const value = await getPassword('secret', name);
-        return value ?? null;
-    },
-
-    async set(name: string, value: string) {
-        await setPassword('secret', name, value);
-    },
-
-    async delete(name: string) {
-        await deletePassword('secret', name);
-    },
-}
