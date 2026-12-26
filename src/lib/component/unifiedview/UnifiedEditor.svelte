@@ -433,11 +433,6 @@
   :global(.cluster-row[data-kind="poetry"] [data-block]) {
     text-indent: 2em hanging each-line;
   }
-  :global(.cluster-row[data-kind="blockquote"] [data-block]) {
-    margin-left: 0.3em;
-    padding-left: 0.8em;
-    border-left: 2px solid rgba(128, 128, 128, 0.4);
-  }
 
   :global(.ProseMirror-search-match),
   :global(.ProseMirror-active-search-match) {

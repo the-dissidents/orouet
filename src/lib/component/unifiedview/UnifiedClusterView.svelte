@@ -3,7 +3,7 @@
   import type { NodeViewProps } from "#lib/details/NodeView.svelte.ts";
   import { containerAncestorCount, PaneSchema, type Cluster, type Doc } from "#lib/Schema.ts";
   import type { UnifiedDocumentContext } from "#lib/UnifiedDocumentContext.svelte.ts";
-  import { FeatherIcon, Heading1Icon, Heading2Icon, Heading3Icon, Heading4Icon, Heading5Icon, Heading6Icon, MegaphoneIcon, QuoteIcon, SpotlightIcon, TextAlignStartIcon } from "@lucide/svelte";
+  import { FeatherIcon, Heading1Icon, Heading2Icon, Heading3Icon, Heading4Icon, Heading5Icon, Heading6Icon, MegaphoneIcon, SpotlightIcon, TextAlignStartIcon } from "@lucide/svelte";
   import NodeViewContent from "#lib/details/NodeViewContent.svelte";
   import { openLeafMenu } from "./menus";
   import { _ } from "svelte-i18n";
@@ -49,8 +49,6 @@
           <Heading5Icon />
         {:else if kind === 'h6'}
           <Heading6Icon />
-        {:else if kind === 'blockquote'}
-          <QuoteIcon />
         {:else if kind === 'text'}
           <TextAlignStartIcon />
         {:else if kind === 'speaker'}

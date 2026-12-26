@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { convertLegacyDocument, normalizeLegacyTree } from "#lib/LegacyConvert.ts";
-import { isContainer, makeBlock as makeNewBlock, makeCluster as makeNewCluster, makeDoc as makeNewDoc, validateDocument, type Cluster as NewCluster, type Block as NewBlock } from "#lib/Schema.ts";
+import { convertLegacyDocument } from "#lib/LegacyConvert.ts";
+import { isContainer, validateDocument, type Cluster as NewCluster, type Block as NewBlock } from "#lib/Schema.ts";
 import { makeBlock, makeCluster, makeDoc, PaneSchema, id, type Block as LegacyBlock, type Cluster as LegacyCluster, type Doc as LegacyDoc } from "#lib/legacy/Schema.ts";
 
 function legacyBlock(text: string, marks: ('emphasis' | 'keyword')[] = []): LegacyBlock {
@@ -112,37 +112,23 @@ describe("convertLegacyDocument", () => {
 });
 
 
-describe("normalizeLegacyTree", () => {
-    it("wraps legacy blockquote clusters in blockquote containers", () => {
+describe("legacy blockquote conversion", () => {
+    it("converts legacy blockquote clusters directly into blockquote containers", () => {
         const legacySource = legacyDoc([legacyCluster('q', 'blockquote', 'Quoted')]);
         const legacyTarget = legacyDoc([legacyCluster('q', 'blockquote', '引文')]);
-        const converted = convertLegacyDocument(legacySource, legacyTarget).doc;
-        const normalized = normalizeLegacyTree(converted);
-        expect(normalized.warnings).toEqual([
-            'wrapped legacy blockquote cluster q in a blockquote container',
+        const { doc, warnings } = convertLegacyDocument(legacySource, legacyTarget);
+        expect(warnings).toEqual([
+            'converted legacy blockquote cluster q into a blockquote container',
         ]);
-        expect(validateDocument(normalized.doc)).toEqual([]);
-        expect(normalized.doc.childCount).toBe(1);
-        expect(isContainer(normalized.doc.child(0))).toBe(true);
-        const container = normalized.doc.child(0);
+        expect(validateDocument(doc)).toEqual([]);
+        expect(doc.childCount).toBe(1);
+        expect(isContainer(doc.child(0))).toBe(true);
+        const container = doc.child(0);
         expect(container.attrs.type).toBe('blockquote');
         const inner = container.child(0) as NewCluster;
         expect(inner.attrs.id).toBe('q');
         expect(inner.attrs.kind).toBe('text');
         expect(inner.child(0).textContent).toBe('Quoted');
         expect(inner.child(1).textContent).toBe('引文');
-    });
-
-    it("leaves already-normalized trees unchanged", () => {
-        const cluster = makeNewCluster(
-            [makeNewBlock()],
-            [makeNewBlock()],
-            'text',
-            'x' as any,
-        );
-        const doc = makeNewDoc([cluster]);
-        const result = normalizeLegacyTree(doc);
-        expect(result.warnings).toEqual([]);
-        expect(result.doc.eq(doc)).toBe(true);
     });
 });

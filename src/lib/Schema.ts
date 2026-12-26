@@ -12,7 +12,7 @@ export function Id<T>() {
 
 export const ClusterKindCategories = {
     heading: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-    common: ['text', 'blockquote', 'poetry'],
+    common: ['text', 'poetry'],
     theaterInterview: ['speaker', 'stage-direction']
 } as const;
 
