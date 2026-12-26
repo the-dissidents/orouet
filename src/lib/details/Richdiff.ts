@@ -2,7 +2,6 @@
 
 import type { Node } from "prosemirror-model";
 import { simpleSegmentText } from "./Segmenter";
-import { Debug } from "./Util";
 
 export type Token = BlockOpenToken | BlockCloseToken | TextToken;
 
@@ -30,37 +29,36 @@ export type LinearizationOptions = {
 // --- 3. Linearization Engine ---
 export function linearize(node: Node, opts?: LinearizationOptions): Token[] {
     const tokens: Token[] = [];
+    const segmenter = opts?.segmenter ?? simpleSegmentText;
+    const stack: Array<{ node: Node; skipBoundary: boolean; closing?: boolean }> = [
+        { node, skipBoundary: opts?.skipRootBoundary ?? false },
+    ];
 
-    if (node.isText && node.text) {
-        const marks = (node.marks || []).map(m => m.type.name).sort();
-
-        const segmenter = opts?.segmenter ?? simpleSegmentText;
-        for (const segment of segmenter(node.text)) {
-            tokens.push({ kind: 'token', content: segment, marks });
+    while (stack.length > 0) {
+        const entry = stack.pop()!;
+        if (entry.closing) {
+            tokens.push({ kind: 'block_close', type: entry.node.type.name });
+            continue;
         }
-    } else {
-        if (!opts?.skipRootBoundary)
-            tokens.push({ kind: 'block_open', type: node.type.name });
-        for (const child of node.children)
-            tokens.push(...linearize(child, { ...opts, skipRootBoundary: false }));
-        if (!opts?.skipRootBoundary)
-            tokens.push({ kind: 'block_close', type: node.type.name });
+
+        const current = entry.node;
+        if (current.isText && current.text) {
+            const marks = (current.marks || []).map(m => m.type.name).sort();
+            for (const segment of segmenter(current.text))
+                tokens.push({ kind: 'token', content: segment, marks });
+            continue;
+        }
+
+        if (!entry.skipBoundary) {
+            tokens.push({ kind: 'block_open', type: current.type.name });
+            stack.push({ node: current, skipBoundary: false, closing: true });
+        }
+        const children = current.children;
+        for (let i = children.length - 1; i >= 0; i--)
+            stack.push({ node: children[i], skipBoundary: false });
     }
 
     return tokens;
-}
-
-function tokensEqual(t1: Token, t2: Token): boolean {
-    if (t1.kind !== t2.kind) return false;
-    if (t1.kind === 'token' && t2.kind === 'token') {
-        if (t1.content !== t2.content) return false;
-        if (t1.marks.length !== t2.marks.length) return false;
-        return t1.marks.every((m, i) => m === t2.marks[i]);
-    }
-    if ('type' in t1 && 'type' in t2) {
-        return t1.type === t2.type;
-    }
-    return false;
 }
 
 // --- 4. Diffing Engine ---
@@ -69,36 +67,184 @@ export type DiffOp =
     | { op: 'insert', token: Token }
     | { op: 'delete', token: Token };
 
-// Simple LCS-based Diff.
-// Note: For large documents, replace with Myers O(ND) algorithm.
+// Myers is O((N+M)D), so cap D and snake work to keep worst-case diffs bounded.
+const MAX_MYERS_D = 2000;
+const MAX_MYERS_WORK = 5_000_000;
+
+function internTokens(oldTokens: Token[], newTokens: Token[]): { oldIds: Int32Array, newIds: Int32Array } {
+    const blockIds = new Map<string, number>();
+    const textIdsByMarks = new Map<string, Map<string, number>>();
+    const marksKeys = new WeakMap<string[], string>();
+    let nextId = 0;
+
+    function intern(token: Token): number {
+        if (token.kind === 'token') {
+            let marksKey = marksKeys.get(token.marks);
+            if (marksKey === undefined) {
+                marksKey = token.marks.join('\0');
+                marksKeys.set(token.marks, marksKey);
+            }
+            let byContent = textIdsByMarks.get(marksKey);
+            if (!byContent) {
+                byContent = new Map();
+                textIdsByMarks.set(marksKey, byContent);
+            }
+            let id = byContent.get(token.content);
+            if (id === undefined) {
+                id = nextId++;
+                byContent.set(token.content, id);
+            }
+            return id;
+        }
+        const key = (token.kind === 'block_open' ? 'open\0' : 'close\0') + token.type;
+        let id = blockIds.get(key);
+        if (id === undefined) {
+            id = nextId++;
+            blockIds.set(key, id);
+        }
+        return id;
+    }
+
+    const oldIds = new Int32Array(oldTokens.length);
+    for (let i = 0; i < oldTokens.length; i++) oldIds[i] = intern(oldTokens[i]);
+    const newIds = new Int32Array(newTokens.length);
+    for (let i = 0; i < newTokens.length; i++) newIds[i] = intern(newTokens[i]);
+    return { oldIds, newIds };
+}
+
+// Standard Myers O(ND) with a compact trace; returns null if the D or work budget is exceeded.
+function myersDiff(
+    oldTokens: Token[], oldIds: Int32Array, oldStart: number, oldEnd: number,
+    newTokens: Token[], newIds: Int32Array, newStart: number, newEnd: number,
+): DiffOp[] | null {
+    const n = oldEnd - oldStart;
+    const m = newEnd - newStart;
+    if (n === 0) {
+        const ops: DiffOp[] = [];
+        for (let j = 0; j < m; j++) ops.push({ op: 'insert', token: newTokens[newStart + j] });
+        return ops;
+    }
+    if (m === 0) {
+        const ops: DiffOp[] = [];
+        for (let i = 0; i < n; i++) ops.push({ op: 'delete', token: oldTokens[oldStart + i] });
+        return ops;
+    }
+
+    const maxD = Math.min(n + m, MAX_MYERS_D);
+    const offset = maxD + 1;
+    const v = new Int32Array(2 * maxD + 3);
+    const trace: Int32Array[] = [];
+    let work = 0;
+
+    for (let d = 0; d <= maxD; d++) {
+        trace.push(v.slice(offset - d, offset + d + 1));
+        for (let k = -d; k <= d; k += 2) {
+            let x: number;
+            if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
+                x = v[offset + k + 1];
+            } else {
+                x = v[offset + k - 1] + 1;
+            }
+            let y = x - k;
+            while (x < n && y < m && oldIds[oldStart + x] === newIds[newStart + y]) {
+                x++;
+                y++;
+                if (++work > MAX_MYERS_WORK) return null;
+            }
+            v[offset + k] = x;
+            if (x >= n && y >= m)
+                return backtrackMyers(trace, d, n, m, oldTokens, oldStart, newTokens, newStart);
+        }
+    }
+    return null;
+}
+
+function backtrackMyers(
+    trace: Int32Array[], dFound: number, n: number, m: number,
+    oldTokens: Token[], oldStart: number, newTokens: Token[], newStart: number,
+): DiffOp[] {
+    const ops: DiffOp[] = [];
+    let x = n;
+    let y = m;
+
+    for (let d = dFound; d > 0; d--) {
+        const traceD = trace[d];
+        const k = x - y;
+        const valueAt = (kk: number) => traceD[kk + d];
+        const prevK = k === -d || (k !== d && valueAt(k - 1) < valueAt(k + 1))
+            ? k + 1 : k - 1;
+        const prevX = valueAt(prevK);
+        const prevY = prevX - prevK;
+
+        while (x > prevX && y > prevY) {
+            x--; y--;
+            ops.push({ op: 'keep', token: oldTokens[oldStart + x] });
+        }
+        if (x === prevX) {
+            y--;
+            ops.push({ op: 'insert', token: newTokens[newStart + y] });
+        } else {
+            x--;
+            ops.push({ op: 'delete', token: oldTokens[oldStart + x] });
+        }
+    }
+
+    while (x > 0 && y > 0) {
+        x--; y--;
+        ops.push({ op: 'keep', token: oldTokens[oldStart + x] });
+    }
+    ops.reverse();
+    normalizeChangeChunks(ops);
+    return ops;
+}
+
+// Keep deletes before inserts within a change chunk so generateMarkers can pair replacements.
+function normalizeChangeChunks(ops: DiffOp[]) {
+    let i = 0;
+    while (i < ops.length) {
+        if (ops[i].op === 'keep') { i++; continue; }
+        let end = i;
+        while (end < ops.length && ops[end].op !== 'keep') end++;
+        let write = i;
+        for (let j = i; j < end; j++) {
+            if (ops[j].op === 'delete') ops[write++] = ops[j];
+        }
+        for (let j = i; j < end; j++) {
+            if (ops[j].op === 'insert') ops[write++] = ops[j];
+        }
+        i = end;
+    }
+}
+
 export function computeDiff(oldTokens: Token[], newTokens: Token[]): DiffOp[] {
     const n = oldTokens.length;
     const m = newTokens.length;
-    const dp: number[][] = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+    const { oldIds, newIds } = internTokens(oldTokens, newTokens);
 
-    for (let i = 1; i <= n; i++)
-    for (let j = 1; j <= m; j++) {
-        if (tokensEqual(oldTokens[i - 1], newTokens[j - 1]))
-            dp[i][j] = dp[i - 1][j - 1] + 1;
-        else
-            dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-    }
+    let prefix = 0;
+    while (prefix < n && prefix < m && oldIds[prefix] === newIds[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < n - prefix && suffix < m - prefix
+        && oldIds[n - 1 - suffix] === newIds[m - 1 - suffix]) suffix++;
 
     const diff: DiffOp[] = [];
-    let i = n, j = m;
+    for (let i = 0; i < prefix; i++) diff.push({ op: 'keep', token: oldTokens[i] });
 
-    while (i > 0 || j > 0) {
-        if (i > 0 && j > 0 && tokensEqual(oldTokens[i - 1], newTokens[j - 1])) {
-            diff.unshift({ op: 'keep', token: oldTokens[i - 1] });
-            i--; j--;
-        } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-            diff.unshift({ op: 'insert', token: newTokens[j - 1] });
-            j--;
-        } else if (i > 0 && (j === 0 || dp[i][j - 1] < dp[i - 1][j])) {
-            diff.unshift({ op: 'delete', token: oldTokens[i - 1] });
-            i--;
-        }
+    const oldMidEnd = n - suffix;
+    const newMidEnd = m - suffix;
+    const middle = myersDiff(
+        oldTokens, oldIds, prefix, oldMidEnd,
+        newTokens, newIds, prefix, newMidEnd,
+    );
+    if (middle) {
+        for (const op of middle) diff.push(op);
+    } else {
+        // Fallback for pathologically different documents: wholesale replace.
+        for (let i = prefix; i < oldMidEnd; i++) diff.push({ op: 'delete', token: oldTokens[i] });
+        for (let j = prefix; j < newMidEnd; j++) diff.push({ op: 'insert', token: newTokens[j] });
     }
+
+    for (let i = oldMidEnd; i < n; i++) diff.push({ op: 'keep', token: oldTokens[i] });
     return diff;
 }
 
