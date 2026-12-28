@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
-import { altArrowDown, altArrowUp, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, nodeNavUp, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/documentview/Commands.ts";
+import { altArrowDown, altArrowUp, altBackspaceKey, altEnterKey, gotoNextBlockIfAtEnd, gotoPrevBlockIfAtStart, indentSelected, jumpToOtherSide, moveSelectedUp, nodeNavDown, nodeNavUp, outdentSelected, selectParentNode, splitCluster, mergeClusterUp } from "#lib/component/documentview/Commands.ts";
 import { findNodeById, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Doc, type Cluster as NewCluster } from "#lib/Schema.ts";
 
 function block(text: string): Block {
@@ -194,6 +194,80 @@ describe("editor commands", () => {
         expect(d2.childCount).toBe(2);
         expect(isCluster(d2.child(1))).toBe(true);
         expect(d2.child(1).attrs.id).toBe('b');
+    });
+
+    it("splits a cluster cleanly at the start of a non-first block", () => {
+        const c = makeCluster(
+            [block('one'), block('two')],
+            [block('uno')],
+            'text',
+            'c1' as NewCluster['attrs']['id'],
+        );
+        const doc = makeDoc([c]);
+        const range = sideBlockRange(doc, 'c1', 'source', 1);
+        const result = applyCommand(makeState(doc, range.start), altEnterKey);
+        expect(result.handled).toBe(true);
+        const nextDoc = result.state!.doc as Doc;
+        expect(validateDocument(nextDoc)).toEqual([]);
+        expect(nextDoc.childCount).toBe(2);
+        const first = nextDoc.child(0) as NewCluster;
+        const second = nextDoc.child(1) as NewCluster;
+        expect([...first.child(0).children].map((b) => b.textContent)).toEqual(['one']);
+        expect([...first.child(1).children].map((b) => b.textContent)).toEqual(['uno']);
+        expect([...second.child(0).children].map((b) => b.textContent)).toEqual(['two']);
+        expect([...second.child(1).children].map((b) => b.textContent)).toEqual(['']);
+        expect(result.state!.selection.from).toBe(sideBlockRange(nextDoc, second.attrs.id, 'source', 0).start);
+    });
+
+    it("splits a target-side cluster cleanly at the start of a non-first block", () => {
+        const c = makeCluster(
+            [block('one')],
+            [block('uno'), block('dos')],
+            'text',
+            'c1' as NewCluster['attrs']['id'],
+        );
+        const doc = makeDoc([c]);
+        const range = sideBlockRange(doc, 'c1', 'target', 1);
+        const result = applyCommand(makeState(doc, range.start), altEnterKey);
+        expect(result.handled).toBe(true);
+        const nextDoc = result.state!.doc as Doc;
+        expect(validateDocument(nextDoc)).toEqual([]);
+        const first = nextDoc.child(0) as NewCluster;
+        const second = nextDoc.child(1) as NewCluster;
+        expect([...first.child(0).children].map((b) => b.textContent)).toEqual(['one']);
+        expect([...first.child(1).children].map((b) => b.textContent)).toEqual(['uno']);
+        expect([...second.child(0).children].map((b) => b.textContent)).toEqual(['']);
+        expect([...second.child(1).children].map((b) => b.textContent)).toEqual(['dos']);
+    });
+
+    it("uses regular backspace away from the start of a cluster on Alt-Backspace", () => {
+        const doc = makeDoc([
+            cluster('c1', 'one', 'uno'),
+            cluster('c2', 'three', 'dos'),
+        ]);
+        const c2 = textStartOfCluster(doc, 'c2');
+        const state = makeState(doc, c2 + 2);
+
+        const midBlock = applyCommand(state, altBackspaceKey);
+        expect(midBlock.handled).toBe(true);
+        const midDoc = midBlock.state!.doc as Doc;
+        expect(midDoc.childCount).toBe(2);
+        expect((midDoc.child(1) as NewCluster).child(0).textContent).toBe('tree');
+
+        const start = textStartOfCluster(doc, 'c2');
+        const atClusterStart = applyCommand(makeState(doc, start), altBackspaceKey);
+        expect(atClusterStart.handled).toBe(true);
+        const mergedDoc = atClusterStart.state!.doc as Doc;
+        expect(mergedDoc.childCount).toBe(1);
+        expect([...(mergedDoc.child(0) as NewCluster).child(0).children].map((b) => b.textContent)).toEqual(['one', 'three']);
+
+        const withSelection = makeState(doc, c2 + 2);
+        const selectedState = withSelection.apply(withSelection.tr.setSelection(TextSelection.create(doc, c2, c2 + 2)));
+        const deletedSelection = applyCommand(selectedState, altBackspaceKey);
+        expect(deletedSelection.handled).toBe(true);
+        const selectedDoc = deletedSelection.state!.doc as Doc;
+        expect(selectedDoc.childCount).toBe(2);
+        expect((selectedDoc.child(1) as NewCluster).child(0).textContent).toBe('ree');
     });
 
     it("splits and merges clusters", () => {

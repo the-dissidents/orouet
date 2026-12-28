@@ -280,13 +280,19 @@ export const splitCluster: Command = (state, dispatch) => {
     const sourceBlocks = cluster.child(0).children as Block[];
     const targetBlocks = cluster.child(1).children as Block[];
 
-    const beforeBlock = makeBlock(block.content.cut(0, offset));
-    const afterBlock = makeBlock(block.content.cut(offset));
-
-    const firstSideBlocks = [...(side.side === 'source' ? sourceBlocks : targetBlocks)]
-        .slice(0, blockIndex);
-    firstSideBlocks.push(beforeBlock);
-    const secondSideBlocks = [afterBlock, ...(side.side === 'source' ? sourceBlocks : targetBlocks).slice(blockIndex + 1)];
+    let firstSideBlocks: Block[];
+    let secondSideBlocks: Block[];
+    if (offset === 0 && blockIndex > 0) {
+        const blocks = side.side === 'source' ? sourceBlocks : targetBlocks;
+        firstSideBlocks = [...blocks].slice(0, blockIndex);
+        secondSideBlocks = [...blocks].slice(blockIndex);
+    } else {
+        const beforeBlock = makeBlock(block.content.cut(0, offset));
+        const afterBlock = makeBlock(block.content.cut(offset));
+        firstSideBlocks = [...(side.side === 'source' ? sourceBlocks : targetBlocks)].slice(0, blockIndex);
+        firstSideBlocks.push(beforeBlock);
+        secondSideBlocks = [afterBlock, ...(side.side === 'source' ? sourceBlocks : targetBlocks).slice(blockIndex + 1)];
+    }
 
     const first = makeCluster(
         side.side === 'source' ? firstSideBlocks : sourceBlocks,
@@ -356,7 +362,26 @@ export const altEnterKey: Command = (state, dispatch, view) => {
 
 export const altBackspaceKey: Command = (state, dispatch, view) => {
     if (state.selection instanceof NodeSelection) return deleteSelection(state, dispatch, view);
-    return mergeClusterUp(state, dispatch, view);
+    const selection = state.selection;
+    if (!(selection instanceof TextSelection) || !selection.empty)
+        return backspaceKey(state, dispatch, view);
+    const doc = state.doc as Doc;
+    const $from = selection.$from;
+    const side = enclosingSideInfo(doc, selection.from);
+    if (!side || $from.parent.type !== PaneSchema.nodes.block)
+        return backspaceKey(state, dispatch, view);
+    const blockIndex = $from.index(side.depth);
+    if (blockIndex === 0 && $from.parentOffset === 0)
+        return mergeClusterUp(state, dispatch, view);
+    if ($from.parentOffset > 0) {
+        const prevOffset = stepCharOffset($from.parent.textContent, $from.parentOffset, -1);
+        if (dispatch) {
+            const from = $from.pos - ($from.parentOffset - prevOffset);
+            dispatch(state.tr.delete(from, $from.pos).scrollIntoView());
+        }
+        return true;
+    }
+    return backspaceKey(state, dispatch, view);
 };
 
 type LineRect = { top: number, bottom: number, left: number, right: number };
