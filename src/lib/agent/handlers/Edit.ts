@@ -10,27 +10,27 @@ export const editHandler: AgentHandler<Extract<AgentRequest, { method: 'edit' }>
         const context = requireContext(ctx);
         if (context.currentCommitId !== params.base) {
             throw new AgentError('stale_base',
-                `base ${params.base} is not current revision ${context.currentCommitId}`);
+                `base ${params.base} is not current commit ${context.currentCommitId}`);
         }
         const plan = parseEditXml(params.xml);
         const result = buildEditTransform(context.content, plan);
         if (params.dryRun) {
             return {
                 ok: true,
-                revision: String(context.currentCommitId),
-                output: `<edit-result revision="${escapeXmlAttr(String(context.currentCommitId))}" dry-run="true" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
+                commit: String(context.currentCommitId),
+                output: `<edit-result commit="${escapeXmlAttr(String(context.currentCommitId))}" dry-run="true" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
             };
         }
         if (context.currentCommitId !== params.base) {
             throw new AgentError('stale_base',
-                `base ${params.base} is not current revision ${context.currentCommitId}`);
+                `base ${params.base} is not current commit ${context.currentCommitId}`);
         }
         context.addTransform(result.transform, { label: params.label ?? 'agent' });
-        const revision = String(context.currentCommitId);
+        const commit = String(context.currentCommitId);
         return {
             ok: true,
-            revision,
-            output: `<edit-result revision="${escapeXmlAttr(revision)}" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
+            commit,
+            output: `<edit-result commit="${escapeXmlAttr(commit)}" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
         };
     },
 };

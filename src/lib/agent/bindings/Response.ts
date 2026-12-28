@@ -2,4 +2,4 @@
 import type { AgentError } from "./Error";
 import type { AgentFile } from "./File";
 
-export type AgentResponse = { ok: boolean, output?: string, revision?: string, files?: Array<AgentFile>, error?: AgentError, };
+export type AgentResponse = { ok: boolean, output?: string, commit?: string, files?: Array<AgentFile>, error?: AgentError, };

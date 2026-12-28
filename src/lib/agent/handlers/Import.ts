@@ -35,8 +35,8 @@ export const importHandler: AgentHandler<Extract<AgentRequest, { method: 'import
         ctx.setContext?.(next, params.path);
         return {
             ok: true,
-            revision: String(next.currentCommitId),
-            output: `<imported doc-id="${escapeXmlAttr(next.docId)}" revision="${escapeXmlAttr(String(next.currentCommitId))}"/>`,
+            commit: String(next.currentCommitId),
+            output: `<imported commit="${escapeXmlAttr(String(next.currentCommitId))}"/>`,
         };
     },
 };

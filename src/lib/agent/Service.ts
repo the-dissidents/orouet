@@ -1,9 +1,10 @@
 import type { AgentRequest, AgentResponse } from "./Protocol.ts";
 import { AgentError, agentErrorResponse } from "./Protocol.ts";
 import type { AgentHandler, HandlerContext } from "./handlers/Types.ts";
-import { describeHandler } from "./handlers/Describe.ts";
 import { statusHandler } from "./handlers/Status.ts";
 import { docGetHandler } from "./handlers/DocGet.ts";
+import { docClustersHandler } from "./handlers/DocClusters.ts";
+import { docEmptyTargetHandler } from "./handlers/DocEmptyTarget.ts";
 import { findHandler } from "./handlers/Find.ts";
 import { editHandler } from "./handlers/Edit.ts";
 import { historyLogHandler } from "./handlers/HistoryLog.ts";
@@ -33,12 +34,14 @@ export class AgentService {
 
     async #dispatch(request: AgentRequest): Promise<AgentResponse> {
         switch (request.method) {
-            case 'describe':
-                return await this.#run(describeHandler, undefined);
             case 'status':
                 return await this.#run(statusHandler, undefined);
             case 'docGet':
                 return await this.#run(docGetHandler, request.params);
+            case 'docClusters':
+                return await this.#run(docClustersHandler, request.params);
+            case 'docEmptyTarget':
+                return await this.#run(docEmptyTargetHandler, request.params);
             case 'find':
                 return await this.#run(findHandler, request.params);
             case 'edit':

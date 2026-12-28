@@ -7,6 +7,8 @@ export type { AgentFile } from "./bindings/File.ts";
 export type { AgentRequest } from "./bindings/Request.ts";
 export type { AgentRequestEvent } from "./bindings/RequestEvent.ts";
 export type { AgentResponse } from "./bindings/Response.ts";
+export type { DocClustersParams } from "./bindings/DocClustersParams.ts";
+export type { DocEmptyTargetParams } from "./bindings/DocEmptyTargetParams.ts";
 export type { DocGetParams } from "./bindings/DocGetParams.ts";
 export type { EditParams } from "./bindings/EditParams.ts";
 export type { FindParams } from "./bindings/FindParams.ts";

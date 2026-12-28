@@ -10,16 +10,16 @@ export const historyGotoHandler: AgentHandler<Extract<AgentRequest, { method: 'h
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         try {
-            await context.versionControl.get(params.revision as Id<Commit>);
+            await context.versionControl.get(params.commit as Id<Commit>);
         } catch (error) {
-            throw new AgentError('unknown_revision',
-                `revision ${params.revision} was not found: ${error instanceof Error ? error.message : String(error)}`);
+            throw new AgentError('unknown_commit',
+                `commit ${params.commit} was not found: ${error instanceof Error ? error.message : String(error)}`);
         }
-        await context.checkoutRevision(params.revision as Id<Commit>, params.base as Id<Commit>);
+        await context.checkoutCommit(params.commit as Id<Commit>, params.base as Id<Commit>);
         return {
             ok: true,
-            revision: params.revision,
-            output: `<checkout revision="${escapeXmlAttr(params.revision)}" base="${escapeXmlAttr(params.base)}"/>`,
+            commit: params.commit,
+            output: `<checkout commit="${escapeXmlAttr(params.commit)}" base="${escapeXmlAttr(params.base)}"/>`,
         };
     },
 };

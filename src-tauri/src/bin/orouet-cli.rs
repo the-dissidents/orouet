@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 use orouet_lib::agent::bridge::{discovery_path, AgentDiscovery};
 use orouet_lib::agent::protocol::{
-    AgentErrorCode, AgentRequest, AgentResponse, DocGetParams, EditParams, FindParams,
+    AgentErrorCode, AgentRequest, AgentResponse, DocClustersParams, DocEmptyTargetParams, DocGetParams, EditParams, FindParams,
     HistoryDiffParams, HistoryGotoParams, HistoryLogParams, HistoryShowParams, ImportParams,
 };
 
@@ -21,8 +21,6 @@ struct Cli {
 enum Command {
     /// Show information about the open document
     Status,
-    /// Show protocol metadata
-    Describe,
     /// Read the document
     Doc {
         #[command(subcommand)]
@@ -80,14 +78,29 @@ enum Command {
 
 #[derive(Subcommand)]
 enum DocCommand {
-    /// Get the document XML
+    /// Read the document or a container's direct content, paged by offset/limit
     Get {
         #[arg(long)]
-        revision: Option<String>,
-        #[arg(long = "id")]
-        ids: Vec<String>,
+        commit: Option<String>,
+        /// Container ID/prefix to read; omit for the document root
         #[arg(long)]
-        empty_target: bool,
+        id: Option<String>,
+        #[arg(long)]
+        offset: Option<u32>,
+        #[arg(long)]
+        limit: u32,
+    },
+    /// Read one or more clusters by ID
+    Clusters {
+        #[arg(long)]
+        commit: Option<String>,
+        #[arg(long = "id", required = true)]
+        ids: Vec<String>,
+    },
+    /// Page through clusters with empty target text
+    EmptyTarget {
+        #[arg(long)]
+        commit: Option<String>,
         #[arg(long)]
         offset: Option<u32>,
         #[arg(long)]
@@ -108,20 +121,20 @@ enum HistoryCommand {
     },
     /// Show one commit
     Show {
-        revision: String,
+        commit: String,
         #[arg(long)]
         doc: bool,
     },
-    /// Diff two revisions
+    /// Diff two commits
     Diff {
         from: Option<String>,
         to: Option<String>,
     },
-    /// Move the current revision pointer without creating a commit
+    /// Move the current commit pointer without creating a commit
     Goto {
         #[arg(long)]
         base: String,
-        revision: String,
+        commit: String,
     },
 }
 
@@ -153,7 +166,7 @@ fn send_request(request: &AgentRequest) -> Result<AgentResponse, String> {
         let parsed: AgentResponse = serde_json::from_str(body).unwrap_or(AgentResponse {
             ok: false,
             output: None,
-            revision: None,
+            commit: None,
             files: None,
             error: Some(orouet_lib::agent::protocol::AgentError {
                 code: AgentErrorCode::AppUnavailable,
@@ -205,12 +218,19 @@ fn main() {
     let mut skill_dir: Option<PathBuf> = None;
     let request = match cli.command {
         Command::Status => AgentRequest::Status,
-        Command::Describe => AgentRequest::Describe,
         Command::Doc { command } => match command {
-            DocCommand::Get { revision, ids, empty_target, offset, limit } => AgentRequest::DocGet(DocGetParams {
-                revision,
-                ids: if ids.is_empty() { None } else { Some(ids) },
-                empty_target,
+            DocCommand::Get { commit, id, offset, limit } => AgentRequest::DocGet(DocGetParams {
+                commit,
+                id,
+                offset,
+                limit,
+            }),
+            DocCommand::Clusters { commit, ids } => AgentRequest::DocClusters(DocClustersParams {
+                commit,
+                ids,
+            }),
+            DocCommand::EmptyTarget { commit, offset, limit } => AgentRequest::DocEmptyTarget(DocEmptyTargetParams {
+                commit,
                 offset,
                 limit,
             }),
@@ -235,9 +255,9 @@ fn main() {
         }
         Command::History { command } => match command {
             HistoryCommand::Log { limit, before, raw } => AgentRequest::HistoryLog(HistoryLogParams { limit, before, raw }),
-            HistoryCommand::Show { revision, doc } => AgentRequest::HistoryShow(HistoryShowParams { revision, include_doc: doc }),
+            HistoryCommand::Show { commit, doc } => AgentRequest::HistoryShow(HistoryShowParams { commit, include_doc: doc }),
             HistoryCommand::Diff { from, to } => AgentRequest::HistoryDiff(HistoryDiffParams { from, to }),
-            HistoryCommand::Goto { base, revision } => AgentRequest::HistoryGoto(HistoryGotoParams { revision, base }),
+            HistoryCommand::Goto { base, commit } => AgentRequest::HistoryGoto(HistoryGotoParams { commit, base }),
         },
         Command::Import { from_file, path, source_locale, target_locale } => {
             let xml = match fs::read_to_string(&from_file) {

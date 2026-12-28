@@ -33,7 +33,7 @@ pub enum AgentErrorCode {
     InvalidEdit,
     StaleBase,
     NoDocument,
-    UnknownRevision,
+    UnknownCommit,
     UnknownCluster,
     AmbiguousCluster,
     NoMatches,
@@ -51,7 +51,7 @@ pub struct AgentResponse {
     pub output: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub revision: Option<String>,
+    pub commit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub files: Option<Vec<AgentFile>>,
@@ -64,9 +64,10 @@ pub struct AgentResponse {
 #[ts(export, export_to = "Request.ts")]
 #[serde(tag = "method", content = "params", rename_all = "camelCase")]
 pub enum AgentRequest {
-    Describe,
     Status,
     DocGet(DocGetParams),
+    DocClusters(DocClustersParams),
+    DocEmptyTarget(DocEmptyTargetParams),
     Find(FindParams),
     Edit(EditParams),
     HistoryLog(HistoryLogParams),
@@ -83,12 +84,33 @@ pub enum AgentRequest {
 pub struct DocGetParams {
     #[serde(default)]
     #[ts(optional)]
-    pub revision: Option<String>,
+    pub commit: Option<String>,
     #[serde(default)]
     #[ts(optional)]
-    pub ids: Option<Vec<String>>,
+    pub id: Option<String>,
     #[serde(default)]
-    pub empty_target: bool,
+    #[ts(optional)]
+    pub offset: Option<u32>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct DocClustersParams {
+    #[serde(default)]
+    #[ts(optional)]
+    pub commit: Option<String>,
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct DocEmptyTargetParams {
+    #[serde(default)]
+    #[ts(optional)]
+    pub commit: Option<String>,
     #[serde(default)]
     #[ts(optional)]
     pub offset: Option<u32>,
@@ -142,7 +164,7 @@ pub struct HistoryLogParams {
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryShowParams {
-    pub revision: String,
+    pub commit: String,
     #[serde(default)]
     pub include_doc: bool,
 }
@@ -163,7 +185,7 @@ pub struct HistoryDiffParams {
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryGotoParams {
-    pub revision: String,
+    pub commit: String,
     pub base: String,
 }
 
@@ -191,7 +213,7 @@ impl AgentErrorCode {
             Self::InvalidEdit => "invalid_edit",
             Self::StaleBase => "stale_base",
             Self::NoDocument => "no_document",
-            Self::UnknownRevision => "unknown_revision",
+            Self::UnknownCommit => "unknown_commit",
             Self::UnknownCluster => "unknown_cluster",
             Self::AmbiguousCluster => "ambiguous_cluster",
             Self::NoMatches => "no_matches",
@@ -207,15 +229,15 @@ impl AgentResponse {
         Self {
             ok: true,
             output: Some(output.into()),
-            revision: None,
+            commit: None,
             files: None,
             error: None,
         }
     }
 
     #[must_use]
-    pub fn with_revision(mut self, revision: impl Into<String>) -> Self {
-        self.revision = Some(revision.into());
+    pub fn with_commit(mut self, commit: impl Into<String>) -> Self {
+        self.commit = Some(commit.into());
         self
     }
 
@@ -224,7 +246,7 @@ impl AgentResponse {
         Self {
             ok: false,
             output: None,
-            revision: None,
+            commit: None,
             files: None,
             error: Some(AgentError {
                 code,
@@ -242,12 +264,19 @@ mod tests {
     fn requests_round_trip_as_tagged_json() {
         let requests = [
             AgentRequest::Status,
-            AgentRequest::Describe,
             AgentRequest::Skill,
             AgentRequest::DocGet(DocGetParams {
-                revision: Some("2".into()),
-                ids: Some(vec!["abc".into()]),
-                empty_target: true,
+                commit: Some("2".into()),
+                id: Some("container-id".into()),
+                offset: Some(1),
+                limit: 10,
+            }),
+            AgentRequest::DocClusters(DocClustersParams {
+                commit: None,
+                ids: vec!["abc".into()],
+            }),
+            AgentRequest::DocEmptyTarget(DocEmptyTargetParams {
+                commit: None,
                 offset: Some(1),
                 limit: 10,
             }),
@@ -271,7 +300,7 @@ mod tests {
                 raw: false,
             }),
             AgentRequest::HistoryShow(HistoryShowParams {
-                revision: "2".into(),
+                commit: "2".into(),
                 include_doc: true,
             }),
             AgentRequest::HistoryDiff(HistoryDiffParams {
@@ -279,7 +308,7 @@ mod tests {
                 to: Some("2".into()),
             }),
             AgentRequest::HistoryGoto(HistoryGotoParams {
-                revision: "1".into(),
+                commit: "1".into(),
                 base: "2".into(),
             }),
             AgentRequest::Import(ImportParams {

@@ -3,7 +3,7 @@ import { AgentService } from "#lib/agent/Service.ts";
 import { AgentError } from "#lib/agent/Protocol.ts";
 import type { DocumentContext } from "#lib/DocumentContext.svelte.ts";
 import { DefaultOptions } from "#lib/TextOptions.ts";
-import { makeBlock, makeCluster, makeDoc, PaneSchema, type Cluster, type Doc } from "#lib/Schema.ts";
+import { makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, type Cluster, type Doc } from "#lib/Schema.ts";
 
 function block(text: string) {
     return makeBlock(text ? [PaneSchema.text(text)] : []);
@@ -26,7 +26,7 @@ function makeFakeContext(initialDoc: Doc) {
     ]);
     let currentCommit = '2';
     let content = initialDoc;
-    const commitCalls: { label?: string; revision: string }[] = [];
+    const commitCalls: { label?: string; commit: string }[] = [];
     const ctx = {
         content,
         source: { language: ['en', null, null], options: DefaultOptions.en },
@@ -47,11 +47,11 @@ function makeFakeContext(initialDoc: Doc) {
                 seq: Number(currentCommit), attrs: { timestamp: Number(currentCommit), label: opts?.label },
             });
             docs.set(currentCommit, content);
-            commitCalls.push({ label: opts?.label, revision: currentCommit });
+            commitCalls.push({ label: opts?.label, commit: currentCommit });
             (ctx as any).content = content;
         },
         async getDocAtCommit(id: string) { return docs.get(id)!; },
-        async checkoutRevision(id: string, base: string) {
+        async checkoutCommit(id: string, base: string) {
             if (currentCommit !== base) throw new AgentError('stale_base', `base ${base} != ${currentCommit}`);
             currentCommit = id;
             content = docs.get(id)!;
@@ -102,15 +102,33 @@ describe("AgentService", () => {
 
         const status = await service.handle({ method: 'status' });
         expect(status.ok).toBe(true);
-        expect(status.output).toContain('revision: 2');
+        expect(status.output).toContain('current-commit: 2');
 
-        const filtered = await service.handle({
+        const docGet = await service.handle({
             method: 'docGet',
-            params: { emptyTarget: true, offset: undefined, limit: 50, revision: undefined, ids: undefined },
+            params: { id: undefined, offset: undefined, limit: 50, commit: undefined },
         });
-        expect(filtered.ok).toBe(true);
-        expect(filtered.output).toContain('id="c1"');
-        expect(filtered.output).not.toContain('id="c2"');
+        expect(docGet.ok).toBe(true);
+        expect(docGet.output).toContain('id="c1"');
+        expect(docGet.output).toContain('id="c2"');
+        expect(docGet.output).toContain('total="2"');
+
+        const clusters = await service.handle({
+            method: 'docClusters',
+            params: { commit: undefined, ids: ['c2'] },
+        });
+        expect(clusters.ok).toBe(true);
+        expect(clusters.output).toContain('id="c2"');
+        expect(clusters.output).not.toContain('id="c1"');
+
+        const emptyTarget = await service.handle({
+            method: 'docEmptyTarget',
+            params: { commit: undefined, offset: undefined, limit: 10 },
+        });
+        expect(emptyTarget.ok).toBe(true);
+        expect(emptyTarget.output).toContain('id="c1"');
+        expect(emptyTarget.output).not.toContain('id="c2"');
+        expect(emptyTarget.output).toContain('total="1"');
 
         const found = await service.handle({
             method: 'find',
@@ -119,6 +137,47 @@ describe("AgentService", () => {
         expect(found.ok).toBe(true);
         expect(found.output).toContain('<hit>world</hit>');
         expect(found.output).toContain('cluster="c1"');
+    });
+
+    it("pages a container's direct content and reads clusters by id", async () => {
+        const sec = makeContainer('section', [
+            cluster('a', 'Alpha', ''),
+            cluster('b', 'Beta', ''),
+            cluster('c', 'Gamma', ''),
+        ], 'sec' as any);
+        const doc = makeDoc([sec]);
+        const fake = makeFakeContext(doc);
+        const service = new AgentService({ getContext: () => fake.ctx });
+
+        const page = await service.handle({
+            method: 'docGet',
+            params: { id: 'sec', offset: 1, limit: 2, commit: undefined },
+        });
+        expect(page.ok).toBe(true);
+        expect(page.output).toMatch(/^<container [^>]*total="3" offset="1" limit="2"/);
+        expect(page.output).toContain('id="b"');
+        expect(page.output).toContain('id="c"');
+        expect(page.output).not.toContain('id="a"');
+
+        const byId = await service.handle({
+            method: 'docClusters',
+            params: { commit: undefined, ids: ['a', 'c'] },
+        });
+        expect(byId.ok).toBe(true);
+        expect(byId.output).toContain('id="a"');
+        expect(byId.output).toContain('id="c"');
+        expect(byId.output).not.toContain('id="b"');
+
+        const clusterOnGet = await service.handle({
+            method: 'docGet',
+            params: { id: 'a', offset: undefined, limit: 10, commit: undefined },
+        });
+        expect(clusterOnGet.error?.code).toBe('invalid_request');
+        const containerOnClusters = await service.handle({
+            method: 'docClusters',
+            params: { commit: undefined, ids: ['sec'] },
+        });
+        expect(containerOnClusters.error?.code).toBe('invalid_request');
     });
 
     it("validates edits against base and commits atomically", async () => {
@@ -138,8 +197,8 @@ describe("AgentService", () => {
 
         const applied = await service.handle({ method: 'edit', params: { base: '2', xml, label: 'agent:test', dryRun: false } });
         expect(applied.ok).toBe(true);
-        expect(applied.revision).toBe('3');
-        expect(fake.commitCalls).toEqual([{ label: 'agent:test', revision: '3' }]);
+        expect(applied.commit).toBe('3');
+        expect(fake.commitCalls).toEqual([{ label: 'agent:test', commit: '3' }]);
         expect(fake.getState().content.child(0).child(1).textContent).toBe('Bonjour');
 
         const staleAfter = await service.handle({ method: 'edit', params: { base: '2', xml, dryRun: false, label: undefined } });
@@ -161,7 +220,7 @@ describe("AgentService", () => {
         expect(visible.ok).toBe(true);
         expect(visible.output).toContain('has-older="true"');
 
-        const show = await service.handle({ method: 'historyShow', params: { revision: '1', includeDoc: true } });
+        const show = await service.handle({ method: 'historyShow', params: { commit: '1', includeDoc: true } });
         expect(show.ok).toBe(true);
         expect(show.output).toContain('Original');
         expect(show.output).toContain('<document');
@@ -170,9 +229,9 @@ describe("AgentService", () => {
         expect(diff.ok).toBe(true);
         expect(diff.output).toContain('change="modified"');
 
-        const gotoStale = await service.handle({ method: 'historyGoto', params: { base: '1', revision: '1' } });
+        const gotoStale = await service.handle({ method: 'historyGoto', params: { base: '1', commit: '1' } });
         expect(gotoStale.error?.code).toBe('stale_base');
-        const gotoOk = await service.handle({ method: 'historyGoto', params: { base: '2', revision: '1' } });
+        const gotoOk = await service.handle({ method: 'historyGoto', params: { base: '2', commit: '1' } });
         expect(gotoOk.ok).toBe(true);
         expect(fake.getState().currentCommit).toBe('1');
         expect(fake.getState().content.child(0).child(0).textContent).toBe('Original');
@@ -196,7 +255,5 @@ describe("AgentService", () => {
             'references/Errors.md',
         ]);
         expect(skill.files?.[0].content).toContain('orouet-cli edit --base');
-        const describe = await withCtx.handle({ method: 'describe' });
-        expect(describe.output).toContain('protocol="1"');
     });
 });

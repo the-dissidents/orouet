@@ -230,12 +230,12 @@ export class DocumentContext {
         this.#vc.setCurrent(cid);
     }
 
-    /** Move the current graph revision without creating a commit, checked against a base revision. */
-    async checkoutRevision(cid: Id<Commit>, expectedBase: Id<Commit>) {
+    /** Move the current graph commit without creating a commit, checked against a base commit. */
+    async checkoutCommit(cid: Id<Commit>, expectedBase: Id<Commit>) {
         await this.#vc.flush();
         if (this.#currentCommit !== expectedBase) {
             throw new AgentError('stale_base',
-                `base ${expectedBase} is not current revision ${this.#currentCommit}`);
+                `base ${expectedBase} is not current commit ${this.#currentCommit}`);
         }
         if (cid === expectedBase) return;
 
@@ -243,7 +243,7 @@ export class DocumentContext {
         const tr = await this.#pathTransform(expectedBase, cid, baseDoc);
         if (this.#currentCommit !== expectedBase || this.content !== baseDoc) {
             throw new AgentError('stale_base',
-                `document changed while checking out revision ${cid}`);
+                `document changed while checking out commit ${cid}`);
         }
         this.content = tr.doc as Doc;
         this.onTransform.dispatch(cid, tr);

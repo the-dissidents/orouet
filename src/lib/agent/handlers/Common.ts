@@ -1,6 +1,7 @@
 import type { Commit } from "../../Backend.ts";
 import type { DocumentContext } from "../../DocumentContext.svelte.ts";
-import { escapeXmlAttr } from "../../DocumentXml.ts";
+import { escapeXmlAttr, serializeNodeXml } from "../../DocumentXml.ts";
+import { findNodeByIdPrefix, type Cluster, type Doc, type NodePointer } from "../../Schema.ts";
 import { LocaleId } from "../../LocaleId.ts";
 import { AgentError } from "../Protocol.ts";
 import { DefaultOptions, type TextOptions } from "../../TextOptions.ts";
@@ -60,4 +61,25 @@ export function serializeCommit(commit: Commit, current: boolean, extraAttrs: Re
         .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
         .join('');
     return `<commit${attrText}/>`;
+}
+
+export function resolvePointer(doc: Doc, prefix: string): NodePointer {
+    const pointer = findNodeByIdPrefix(doc, prefix);
+    if (pointer === 'ambiguous') {
+        throw new AgentError('ambiguous_cluster', `node id prefix ${prefix} is ambiguous`);
+    }
+    if (!pointer) {
+        throw new AgentError('unknown_cluster', `node ${prefix} was not found`);
+    }
+    return pointer;
+}
+
+export function renderClustersXml(clusters: readonly Cluster[], attrs: Record<string, string>): string {
+    const attrText = Object.entries(attrs)
+        .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
+        .join('');
+    const lines = clusters.map((cluster) => serializeNodeXml(cluster, 1));
+    return lines.length === 0
+        ? `<clusters${attrText}></clusters>`
+        : `<clusters${attrText}>\n${lines.join('\n')}\n</clusters>`;
 }

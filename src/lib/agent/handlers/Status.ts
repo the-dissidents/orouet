@@ -8,8 +8,7 @@ export const statusHandler: AgentHandler<undefined> = {
         const clusters = [...documentNodes(context.content)].filter((p) => isCluster(p.node)).length;
         const lines = [
             `document: ${context.path ?? '(unsaved)'}`,
-            `doc-id: ${context.docId}`,
-            `revision: ${context.currentCommitId}`,
+            `current-commit: ${context.currentCommitId}`,
             `source-locale: ${localeString(context.source.language)}`,
             `target-locale: ${localeString(context.target.language)}`,
             `commit-count: ${context.commitCount}`,

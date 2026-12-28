@@ -17,7 +17,7 @@ export const historyLogHandler: AgentHandler<Extract<AgentRequest, { method: 'hi
             if (params.before) {
                 const n = Number(params.before);
                 if (!Number.isInteger(n) || n <= 0) {
-                    throw new AgentError('invalid_request', `invalid before revision ${params.before}`);
+                    throw new AgentError('invalid_request', `invalid before commit ${params.before}`);
                 }
                 start = String(n - 1);
             }
@@ -52,9 +52,9 @@ export const historyLogHandler: AgentHandler<Extract<AgentRequest, { method: 'hi
             '  ' + serializeCommit(commit, String(commit.id) === current));
         return {
             ok: true,
-            revision: current,
+            commit: current,
             output: [
-                `<history revision="${escapeXmlAttr(current)}" has-older="${hasOlder ? 'true' : 'false'}" raw="${params.raw ? 'true' : 'false'}">`,
+                `<history commit="${escapeXmlAttr(current)}" has-older="${hasOlder ? 'true' : 'false'}" raw="${params.raw ? 'true' : 'false'}">`,
                 ...lines,
                 '</history>',
             ].join('\n'),

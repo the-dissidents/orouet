@@ -70,10 +70,10 @@ export const findHandler: AgentHandler<Extract<AgentRequest, { method: 'find' }>
             `<before>${escapeXmlText(m.before)}</before><hit>${escapeXmlText(m.hit)}</hit><after>${escapeXmlText(m.after)}</after>` +
             `</match>`);
         const output = [
-            `<matches revision="${escapeXmlAttr(String(context.currentCommitId))}" query="${escapeXmlAttr(pattern)}" side="${sideParam}" total="${matches.length}" returned="${selected.length}">`,
+            `<matches commit="${escapeXmlAttr(String(context.currentCommitId))}" query="${escapeXmlAttr(pattern)}" side="${sideParam}" total="${matches.length}" returned="${selected.length}">`,
             ...lines,
             '</matches>',
         ].join('\n');
-        return { ok: true, revision: String(context.currentCommitId), output };
+        return { ok: true, commit: String(context.currentCommitId), output };
     },
 };

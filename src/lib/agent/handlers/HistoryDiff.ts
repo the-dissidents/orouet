@@ -16,12 +16,12 @@ export const historyDiffHandler: AgentHandler<Extract<AgentRequest, { method: 'h
             try {
                 commit = await context.versionControl.get(toId as Id<Commit>);
             } catch (error) {
-                throw new AgentError('unknown_revision',
-                    `revision ${toId} was not found: ${error instanceof Error ? error.message : String(error)}`);
+                throw new AgentError('unknown_commit',
+                    `commit ${toId} was not found: ${error instanceof Error ? error.message : String(error)}`);
             }
             if (commit.type !== 'delta') {
                 throw new AgentError('invalid_request',
-                    `revision ${toId} has no parent; specify from explicitly`);
+                    `commit ${toId} has no parent; specify from explicitly`);
             }
             fromId = String(commit.parent);
         }
@@ -35,8 +35,8 @@ export const historyDiffHandler: AgentHandler<Extract<AgentRequest, { method: 'h
                 ? context.content
                 : await context.getDocAtCommit(toId as Id<Commit>);
         } catch (error) {
-            throw new AgentError('unknown_revision',
-                `could not read revisions ${fromId}..${toId}: ${error instanceof Error ? error.message : String(error)}`);
+            throw new AgentError('unknown_commit',
+                `could not read commits ${fromId}..${toId}: ${error instanceof Error ? error.message : String(error)}`);
         }
 
         const fromMap = new Map<string, Cluster>();
@@ -64,9 +64,9 @@ export const historyDiffHandler: AgentHandler<Extract<AgentRequest, { method: 'h
         }
         return {
             ok: true,
-            revision: current,
+            commit: current,
             output: [
-                `<diff from="${escapeXmlAttr(fromId)}" to="${escapeXmlAttr(toId)}" revision="${escapeXmlAttr(current)}">`,
+                `<diff from="${escapeXmlAttr(fromId)}" to="${escapeXmlAttr(toId)}" commit="${escapeXmlAttr(current)}">`,
                 ...lines,
                 '</diff>',
             ].join('\n'),
