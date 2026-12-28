@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AgentError } from "#lib/agent/Protocol.ts";
 import { buildEditTransform, parseEditXml } from "#lib/agent/Edits.ts";
-import { makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Cluster, type Doc } from "#lib/Schema.ts";
+import { makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type Cluster, type Container, type Doc } from "#lib/Schema.ts";
 
 function block(text: string, marks: ('emphasis' | 'keyword')[] = []): Block {
     return makeBlock(text
@@ -104,6 +104,111 @@ describe("AgentEdits", () => {
         const text = target.child(0).child(0);
         expect(text.text).toBe('alpha gamma');
         expect(text.marks[0].type.name).toBe('emphasis');
+    });
+
+    it("inserts and appends nodes into the document and containers", () => {
+        const doc = makeDoc([
+            cluster('c1', 'One', 'Eins'),
+            makeContainer('blockquote', [cluster('q1', 'Quote', 'Zitat')], 'qcontainer' as any),
+        ]);
+        const plan = parseEditXml(`
+            <edits>
+              <insert index="0">
+                <cluster id="c2" kind="text">
+                  <source><p>Two</p></source>
+                  <target><p>Zwei</p></target>
+                </cluster>
+              </insert>
+              <append parent="qcontainer">
+                <container id="sec" type="section">
+                  <cluster id="s1" kind="text">
+                    <source><p>Nested</p></source>
+                    <target><p>Verschachtelt</p></target>
+                  </cluster>
+                </container>
+              </append>
+            </edits>
+        `);
+        const { transform, insertions } = buildEditTransform(doc, plan);
+        const next = transform.doc as Doc;
+        expect(insertions).toBe(2);
+        expect(validateDocument(next)).toEqual([]);
+        expect(next.childCount).toBe(3);
+        expect(next.child(0).attrs.id).toBe('c2');
+        expect(next.child(1).attrs.id).toBe('c1');
+        const q = next.child(2) as Container;
+        expect(q.attrs.id).toBe('qcontainer');
+        expect(q.childCount).toBe(2);
+        expect(q.child(1).attrs.id).toBe('sec');
+        expect(q.child(1).child(0).attrs.id).toBe('s1');
+    });
+
+    it("uses insert without parent/index as root append and allows later operations on inserted nodes", () => {
+        const doc = makeDoc([cluster('c1', 'One', 'Eins')]);
+        const plan = parseEditXml(`
+            <edits>
+              <insert>
+                <cluster id="c2" kind="text">
+                  <source><p>Two</p></source>
+                  <target><p>Zwei</p></target>
+                </cluster>
+              </insert>
+              <cluster id="c2">
+                <target><p>Zwei!</p></target>
+              </cluster>
+            </edits>
+        `);
+        const next = buildEditTransform(doc, plan).transform.doc as Doc;
+        expect(validateDocument(next)).toEqual([]);
+        expect((next.child(1) as Cluster).child(1).textContent).toBe('Zwei!');
+    });
+
+    it("generates missing ids for inserted nodes and preserves provided ids", () => {
+        const doc = makeDoc([cluster('c1', 'One', 'Eins')]);
+        const plan = parseEditXml(`
+            <edits>
+              <insert>
+                <container type="section">
+                  <cluster kind="text">
+                    <source><p>New</p></source>
+                    <target><p>Neu</p></target>
+                  </cluster>
+                  <cluster id="kept" kind="text">
+                    <source><p>Kept</p></source>
+                    <target><p>Behalten</p></target>
+                  </cluster>
+                </container>
+              </insert>
+            </edits>
+        `);
+        const result = buildEditTransform(doc, plan);
+        const next = result.transform.doc as Doc;
+        expect(validateDocument(next)).toEqual([]);
+        const container = next.child(1) as Container;
+        const generatedCluster = container.child(0) as Cluster;
+        const keptCluster = container.child(1) as Cluster;
+        expect(container.attrs.id).toBeTruthy();
+        expect(generatedCluster.attrs.id).toBeTruthy();
+        expect(keptCluster.attrs.id).toBe('kept');
+        expect(result.generatedIds).toEqual([
+            { id: container.attrs.id, type: 'container' },
+            { id: generatedCluster.attrs.id, type: 'cluster' },
+        ]);
+    });
+
+    it("rejects invalid insert/append operations", () => {
+        const doc = makeDoc([makeContainer('blockquote', [cluster('q1', 'Quote', 'Zitat')], 'qcontainer' as any)]);
+        const insertXml = (body: string) => parseEditXml(`<edits>${body}</edits>`);
+
+        expectError(() => insertXml(`<insert></insert>`), 'invalid_edit');
+        expectError(() => insertXml(`<insert>text</insert>`), 'invalid_edit');
+        expectError(() => insertXml(`<insert><p>bad</p></insert>`), 'invalid_edit');
+        expectError(() => insertXml(`<append parent="qcontainer" index="0"><cluster id="c2"><source><p>x</p></source><target><p>y</p></target></cluster></append>`), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, insertXml(`<insert index="2"><cluster id="c2"><source><p>x</p></source><target><p>y</p></target></cluster></insert>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, insertXml(`<insert parent="nope"><cluster id="c2"><source><p>x</p></source><target><p>y</p></target></cluster></insert>`)), 'unknown_cluster');
+        expectError(() => buildEditTransform(doc, insertXml(`<insert parent="q1"><cluster id="c2"><source><p>x</p></source><target><p>y</p></target></cluster></insert>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, insertXml(`<insert parent="qcontainer"><list_item id="li" type="list_item"/></insert>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, insertXml(`<insert><cluster id="q1"><source><p>x</p></source><target><p>y</p></target></cluster></insert>`)), 'invalid_edit');
     });
 
     it("rejects malformed edits and unknown/ambiguous cluster prefixes", () => {

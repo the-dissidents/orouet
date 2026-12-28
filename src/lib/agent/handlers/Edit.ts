@@ -1,8 +1,22 @@
 import { escapeXmlAttr } from "../../DocumentXml.ts";
-import { buildEditTransform, parseEditXml } from "../Edits.ts";
+import { buildEditTransform, parseEditXml, type EditResult } from "../Edits.ts";
 import { AgentError, type AgentRequest, type AgentResponse } from "../Protocol.ts";
 import { requireContext } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
+
+function editResultOutput(commit: string, result: EditResult, dryRun = false): string {
+    const attrs = [
+        `commit="${escapeXmlAttr(commit)}"`,
+        dryRun ? 'dry-run="true"' : undefined,
+        `cluster-edits="${result.clusterEdits}"`,
+        `replacements="${result.replacements}"`,
+        `insertions="${result.insertions}"`,
+    ].filter(Boolean).join(' ');
+    if (result.generatedIds.length === 0) return `<edit-result ${attrs}/>`;
+    const lines = result.generatedIds.map((generated) =>
+        `  <generated-id id="${escapeXmlAttr(generated.id)}" type="${generated.type}"/>`);
+    return `<edit-result ${attrs}>\n${lines.join('\n')}\n</edit-result>`;
+}
 
 export const editHandler: AgentHandler<Extract<AgentRequest, { method: 'edit' }>['params']> = {
     doc: `## \`edit\`
@@ -55,7 +69,39 @@ Operations run in listed order and the whole script is atomic.
   markup or paragraph structure.
 - \`ignore-case="true"\` enables case-insensitive literal matching.
 - \`expect="N"\` requires exactly N matches. Without \`expect\`, zero matches is an error.
-- \`<old>\` and \`<new>\` contain plain text only; escape XML entities.`,
+- \`<old>\` and \`<new>\` contain plain text only; escape XML entities.
+
+### Insert / append nodes
+
+\`\`\`xml
+<edits>
+  <insert parent="c1" index="0">
+    <cluster kind="text">
+      <source><p>New source.</p></source>
+      <target><p>New target.</p></target>
+    </cluster>
+  </insert>
+  <append parent="c1">
+    <container type="section">
+      <cluster kind="text">
+        <source><p>More source.</p></source>
+        <target><p>More target.</p></target>
+      </cluster>
+    </container>
+  </append>
+</edits>
+\`\`\`
+
+- \`parent\` is an optional container ID/prefix; omit it to insert into the document root.
+- \`index\` is an optional zero-based child index; omit it to append at the end.
+- \`<append parent="...">\` is a convenience alias for appending at the end.
+- Nodes use the normal \`<cluster>\` / \`<container>\` XML format.
+- Normally omit \`id\` on inserted nodes; do not generate UUIDs yourself. The app generates them and
+  returns them as \`<generated-id id="..." type="cluster|container"/>\` children of \`<edit-result>\`.
+- Only provide \`id\` when importing node XML copied from an existing document and its IDs must be
+  preserved.
+- Container containment rules and unique IDs are validated against the whole document.
+- Useful for importing a subset of another document into the current document.`,
     serialize: true,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
@@ -66,11 +112,8 @@ Operations run in listed order and the whole script is atomic.
         const plan = parseEditXml(params.xml);
         const result = buildEditTransform(context.content, plan);
         if (params.dryRun) {
-            return {
-                ok: true,
-                commit: String(context.currentCommitId),
-                output: `<edit-result commit="${escapeXmlAttr(String(context.currentCommitId))}" dry-run="true" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
-            };
+            const commit = String(context.currentCommitId);
+            return { ok: true, commit, output: editResultOutput(commit, result, true) };
         }
         if (context.currentCommitId !== params.base) {
             throw new AgentError('stale_base',
@@ -78,10 +121,6 @@ Operations run in listed order and the whole script is atomic.
         }
         context.addTransform(result.transform, { label: params.label ?? 'agent' });
         const commit = String(context.currentCommitId);
-        return {
-            ok: true,
-            commit,
-            output: `<edit-result commit="${escapeXmlAttr(commit)}" cluster-edits="${result.clusterEdits}" replacements="${result.replacements}"/>`,
-        };
+        return { ok: true, commit, output: editResultOutput(commit, result) };
     },
 };

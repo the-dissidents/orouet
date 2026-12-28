@@ -1,8 +1,8 @@
-import type { Mark, Node as PMNode } from "prosemirror-model";
+import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 import { AgentError } from "./Protocol.ts";
-import { DocumentXmlError, elements, onlyWhitespaceOrElements, parseBlocks, parseXml, type XmlElement } from "../DocumentXml.ts";
-import { ClusterKind, ClusterKinds, documentNodes, findNodeByIdPrefix, isBlock, isCluster, makeCluster, PaneSchema, validateDocument, type Block, type Cluster, type Doc, type NodePointer, type Side } from "../Schema.ts";
+import { DocumentXmlError, elements, onlyWhitespaceOrElements, parseBlockNode, parseBlocks, parseXml, type XmlElement } from "../DocumentXml.ts";
+import { ClusterKind, ClusterKinds, documentNodes, findNodeByIdPrefix, isBlock, isCluster, isContainer, makeCluster, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc, type NodePointer, type Side } from "../Schema.ts";
 
 export type ClusterEdit = {
     type: 'cluster';
@@ -24,13 +24,28 @@ export type ReplaceEdit = {
     expect?: number;
 };
 
-export type EditOperation = ClusterEdit | ReplaceEdit;
+export type GeneratedId = {
+    id: string;
+    type: 'cluster' | 'container';
+};
+
+export type InsertEdit = {
+    type: 'insert';
+    parent?: string;
+    index?: number;
+    nodes: BlockNode[];
+    generatedIds: GeneratedId[];
+};
+
+export type EditOperation = ClusterEdit | ReplaceEdit | InsertEdit;
 export type EditPlan = { operations: EditOperation[] };
 
 export type EditResult = {
     transform: Transform;
     clusterEdits: number;
     replacements: number;
+    insertions: number;
+    generatedIds: GeneratedId[];
 };
 
 function parseNonNegativeInt(el: XmlElement, name: string): number | undefined {
@@ -170,6 +185,36 @@ function parseReplaceEdit(el: XmlElement): ReplaceEdit {
     };
 }
 
+function parseInsertEdit(el: XmlElement, append: boolean): InsertEdit {
+    checkAttrs(el, append ? ['parent'] : ['parent', 'index']);
+    if (!onlyWhitespaceOrElements(el.children)) {
+        throw new AgentError('invalid_edit', `line ${el.line}: unexpected text in <${el.tag}>`);
+    }
+    const nodes: BlockNode[] = [];
+    const generatedIds: GeneratedId[] = [];
+    const parseOptions = {
+        generateMissingIds: true,
+        onIdGenerated: (id: string, type: 'cluster' | 'container') => generatedIds.push({ id, type }),
+    };
+    for (const child of elements(el.children)) {
+        try {
+            nodes.push(parseBlockNode(child, parseOptions));
+        } catch (error) {
+            if (error instanceof DocumentXmlError) throw new AgentError('invalid_edit', error.message);
+            throw error;
+        }
+    }
+    if (nodes.length === 0) {
+        throw new AgentError('invalid_edit', `line ${el.line}: <${el.tag}> must contain at least one node`);
+    }
+    const parent = el.attrs.parent;
+    if (parent !== undefined && parent.length === 0) {
+        throw new AgentError('invalid_edit', `line ${el.line}: parent cannot be empty`);
+    }
+    const index = append ? undefined : parseNonNegativeInt(el, 'index');
+    return { type: 'insert', parent, index, nodes, generatedIds };
+}
+
 export function parseEditXml(xml: string): EditPlan {
     let roots: XmlElement[];
     try {
@@ -194,6 +239,8 @@ export function parseEditXml(xml: string): EditPlan {
     for (const child of elements(root.children)) {
         if (child.tag === 'cluster') operations.push(parseClusterEdit(child));
         else if (child.tag === 'replace') operations.push(parseReplaceEdit(child));
+        else if (child.tag === 'insert') operations.push(parseInsertEdit(child, false));
+        else if (child.tag === 'append') operations.push(parseInsertEdit(child, true));
         else throw new AgentError('invalid_edit', `line ${child.line}: unexpected <${child.tag}> in <edits>`);
     }
     if (operations.length === 0) {
@@ -328,10 +375,38 @@ function applyReplaceOperation(
     return pending.length;
 }
 
+function resolveInsertParent(doc: Doc, parentId: string | undefined): { parent: Doc | Container; pos: number | null } {
+    if (parentId === undefined) return { parent: doc, pos: null };
+    const pointer = findNodeByIdPrefix(doc, parentId);
+    if (pointer === 'ambiguous') {
+        throw new AgentError('ambiguous_cluster', `node id prefix ${parentId} is ambiguous`);
+    }
+    if (!pointer) throw new AgentError('unknown_cluster', `node ${parentId} was not found`);
+    if (!isContainer(pointer.node)) {
+        throw new AgentError('invalid_edit', `node ${parentId} is not a container`);
+    }
+    return { parent: pointer.node, pos: pointer.pos };
+}
+
+function applyInsertOperation(doc: Doc, tr: Transform, operation: InsertEdit): number {
+    const { parent, pos } = resolveInsertParent(doc, operation.parent);
+    const index = operation.index ?? parent.childCount;
+    if (index < 0 || index > parent.childCount) {
+        throw new AgentError('invalid_edit',
+            `insert index ${index} is out of range for parent with ${parent.childCount} children`);
+    }
+    let insertPos = pos === null ? 0 : pos + 1;
+    for (let i = 0; i < index; i++) insertPos += parent.child(i).nodeSize;
+    tr.insert(insertPos, Fragment.fromArray(operation.nodes));
+    return operation.nodes.length;
+}
+
 export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
     const tr = new Transform(doc);
     let clusterEdits = 0;
     let replacements = 0;
+    let insertions = 0;
+    const generatedIds: GeneratedId[] = [];
 
     for (const operation of plan.operations) {
         if (operation.type === 'cluster') {
@@ -343,8 +418,11 @@ export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
             const replacement = makeCluster(source, target, kind, cluster.attrs.id);
             tr.replaceWith(pointer.pos, pointer.pos + cluster.nodeSize, replacement);
             clusterEdits++;
-        } else {
+        } else if (operation.type === 'replace') {
             replacements += applyReplaceOperation(tr.doc as Doc, tr, operation);
+        } else {
+            insertions += applyInsertOperation(tr.doc as Doc, tr, operation);
+            generatedIds.push(...operation.generatedIds);
         }
     }
 
@@ -356,5 +434,5 @@ export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
         throw new AgentError('invalid_edit',
             errors.map((e) => `${e.code}: ${e.message}`).join('; '));
     }
-    return { transform: tr, clusterEdits, replacements };
+    return { transform: tr, clusterEdits, replacements, insertions, generatedIds };
 }

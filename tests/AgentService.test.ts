@@ -233,6 +233,35 @@ describe("AgentService", () => {
         expect(staleAfter.error?.code).toBe('stale_base');
     });
 
+    it("returns generated ids for inserted nodes", async () => {
+        const doc = makeDoc([cluster('c1', 'One', 'Eins')]);
+        const fake = makeFakeContext(doc);
+        const service = new AgentService({ getContext: () => fake.ctx });
+        const xml = `
+            <edits>
+              <insert>
+                <container type="section">
+                  <cluster kind="text">
+                    <source><p>New</p></source>
+                    <target><p>Neu</p></target>
+                  </cluster>
+                </container>
+              </insert>
+            </edits>
+        `;
+        const result = await service.handle({
+            method: 'edit',
+            params: { base: '2', xml, label: 'import', dryRun: false },
+        });
+        expect(result.ok).toBe(true);
+        const content = fake.getState().content;
+        const container = content.child(1);
+        const inserted = container.child(0);
+        expect(result.output).toContain('insertions="1"');
+        expect(result.output).toContain(`<generated-id id="${container.attrs.id}" type="container"/>`);
+        expect(result.output).toContain(`<generated-id id="${inserted.attrs.id}" type="cluster"/>`);
+    });
+
     it("handles history log/show/goto and diff", async () => {
         const doc = makeDoc([cluster('c1', 'Hello', 'Salut')]);
         const fake = makeFakeContext(doc);
@@ -282,6 +311,7 @@ describe("AgentService", () => {
         expect(content).toContain('## `doc get`');
         expect(content).toContain('## `find`');
         expect(content).toContain('### Literal text replacement');
+        expect(content).toContain('### Insert / append nodes');
         expect(content).toContain('# History');
         expect(content).toContain('# Document XML format');
         expect(content).toContain('# Error codes');

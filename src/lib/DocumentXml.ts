@@ -1,5 +1,5 @@
 import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
-import { ClusterKind, ClusterKinds, ContainerType, canContain, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc } from "./Schema.ts";
+import { ClusterKind, ClusterKinds, ContainerType, canContain, id, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc } from "./Schema.ts";
 
 export type XmlElement = {
     tag: string;
@@ -224,14 +224,28 @@ function parseSide(el: XmlElement): { tag: 'source' | 'target'; blocks: Block[] 
     return { tag: el.tag, blocks: parseBlocks(el) };
 }
 
-function requireAttr(el: XmlElement, name: string): string {
-    const value = el.attrs[name];
-    if (value === undefined || value === '') throw new DocumentXmlError(`<${el.tag}> is missing attribute ${name}`, el.line);
-    return value;
+export type ParseNodeOptions = {
+    generateMissingIds?: boolean;
+    onIdGenerated?: (id: string, type: 'cluster' | 'container') => void;
+};
+
+function parseNodeId(
+    el: XmlElement,
+    type: 'cluster' | 'container',
+    opts?: ParseNodeOptions,
+): string {
+    const value = el.attrs.id;
+    if (value) return value;
+    if (!opts?.generateMissingIds) {
+        throw new DocumentXmlError(`<${el.tag}> is missing attribute id`, el.line);
+    }
+    const generated = type === 'cluster' ? id<Cluster>() : id<Container>();
+    opts.onIdGenerated?.(generated, type);
+    return generated;
 }
 
-function parseCluster(el: XmlElement): Cluster {
-    const id = requireAttr(el, 'id');
+function parseCluster(el: XmlElement, opts?: ParseNodeOptions): Cluster {
+    const clusterId = parseNodeId(el, 'cluster', opts);
     const kind = (el.attrs.kind ?? 'text') as ClusterKind;
     if (!(ClusterKinds as readonly string[]).includes(kind)) {
         throw new DocumentXmlError(`invalid cluster kind ${String(kind)}`, el.line);
@@ -249,23 +263,23 @@ function parseCluster(el: XmlElement): Cluster {
     }
     const source = parseSide(sourceEl);
     const target = parseSide(targetEl);
-    return makeCluster(source.blocks, target.blocks, kind, id as Cluster['attrs']['id']);
+    return makeCluster(source.blocks, target.blocks, kind, clusterId as Cluster['attrs']['id']);
 }
 
-function parseContainer(el: XmlElement): Container {
-    const id = requireAttr(el, 'id');
+function parseContainer(el: XmlElement, opts?: ParseNodeOptions): Container {
+    const containerId = parseNodeId(el, 'container', opts);
     const type = el.attrs.type;
     if (!ContainerType.is(type)) {
         throw new DocumentXmlError(`invalid container type ${String(type)}`, el.line);
     }
     if (!onlyWhitespaceOrElements(el.children)) throw new DocumentXmlError('unexpected text in <container>', el.line);
-    const children = elements(el.children).map(parseNode);
-    return makeContainer(type, children, id as Container['attrs']['id']);
+    const children = elements(el.children).map((child) => parseBlockNode(child, opts));
+    return makeContainer(type, children, containerId as Container['attrs']['id']);
 }
 
-function parseNode(el: XmlElement): BlockNode {
-    if (el.tag === 'cluster') return parseCluster(el);
-    if (el.tag === 'container') return parseContainer(el);
+export function parseBlockNode(el: XmlElement, opts?: ParseNodeOptions): BlockNode {
+    if (el.tag === 'cluster') return parseCluster(el, opts);
+    if (el.tag === 'container') return parseContainer(el, opts);
     throw new DocumentXmlError(`expected <container> or <cluster>, found <${el.tag}>`, el.line);
 }
 
@@ -343,9 +357,9 @@ export function parseDocumentXml(xml: string): Doc {
         if (!onlyWhitespaceOrElements(root.children)) {
             throw new DocumentXmlError('unexpected text in document root', root.line);
         }
-        nodes = elements(root.children).map(parseNode);
+        nodes = elements(root.children).map((el) => parseBlockNode(el));
     } else {
-        nodes = roots.map(parseNode);
+        nodes = roots.map((el) => parseBlockNode(el));
     }
     const doc = makeDoc(nodes);
     const errors = validateDocument(doc);

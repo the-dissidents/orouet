@@ -129,6 +129,7 @@ If it fails with \`no_document\` or \`app_unavailable\`, tell the user to open a
 - Never pass translation text on the command line. Send edit XML on stdin or via \`--file\`.
 - XML special characters must be escaped as \`&amp;\`, \`&lt;\`, \`&gt;\` (and \`&quot;\` in attributes).
 - Cluster IDs are stable UUIDs; unique prefixes are accepted when unambiguous.
+- Do not invent new node IDs. When inserting new nodes, omit \`id\` and use the \`<generated-id>\` values returned by the edit result.
 - Containers are shared by source and target; clusters pair a \`<source>\` and a \`<target>\`.
 - Use \`orouet-cli edit --dry-run --base COMMIT\` to validate an edit without committing.
 - History navigation: \`history goto\` only moves the current graph commit; no commit is created.
