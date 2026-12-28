@@ -139,6 +139,34 @@ describe("AgentService", () => {
         expect(found.output).toContain('cluster="c1"');
     });
 
+    it("returns merged inline hit contexts for find", async () => {
+        const doc = makeDoc([
+            cluster('c1', 'aa foo bb foo cc', ''),
+            cluster('c2', 'aa foo bbbbbbbbbbbb foo cc', ''),
+        ]);
+        const fake = makeFakeContext(doc);
+        const service = new AgentService({ getContext: () => fake.ctx });
+
+        const merged = await service.handle({
+            method: 'find',
+            params: { pattern: 'foo', side: 'source', ignoreCase: false, regex: false, context: 2, offset: undefined, limit: 50 },
+        });
+        expect(merged.ok).toBe(true);
+        expect(merged.output).toContain('a <hit>foo</hit> bb <hit>foo</hit> c');
+        expect(merged.output).toContain('total="4"');
+        expect(merged.output).not.toContain('<before>');
+        expect(merged.output).not.toContain('<after>');
+
+        const separated = await service.handle({
+            method: 'find',
+            params: { pattern: 'foo', side: 'source', ignoreCase: false, regex: false, context: 1, offset: undefined, limit: 50 },
+        });
+        expect(separated.ok).toBe(true);
+        // two non-overlapping snippets in c2
+        const c2Matches = separated.output!.split('cluster="c2"').length - 1;
+        expect(c2Matches).toBe(2);
+    });
+
     it("pages a container's direct content and reads clusters by id", async () => {
         const sec = makeContainer('section', [
             cluster('a', 'Alpha', ''),
@@ -228,6 +256,8 @@ describe("AgentService", () => {
         const diff = await service.handle({ method: 'historyDiff', params: { from: '1', to: '2' } });
         expect(diff.ok).toBe(true);
         expect(diff.output).toContain('change="modified"');
+        expect(diff.output).toContain('<old><cluster');
+        expect(diff.output).not.toContain('&lt;cluster');
 
         const gotoStale = await service.handle({ method: 'historyGoto', params: { base: '1', commit: '1' } });
         expect(gotoStale.error?.code).toBe('stale_base');

@@ -1,5 +1,5 @@
 import type { Commit } from "../../Backend.ts";
-import { escapeXmlAttr, escapeXmlText, serializeNodeXml } from "../../DocumentXml.ts";
+import { escapeXmlAttr, serializeNodeXml } from "../../DocumentXml.ts";
 import { documentNodes, isCluster, type Cluster, type Doc, type Id } from "../../Schema.ts";
 import { AgentError, type AgentRequest, type AgentResponse } from "../Protocol.ts";
 import { requireContext } from "./Common.ts";
@@ -58,8 +58,8 @@ export const historyDiffHandler: AgentHandler<Extract<AgentRequest, { method: 'h
             if (oldCluster && newCluster && oldCluster.eq(newCluster)) continue;
             const change = !oldCluster ? 'added' : !newCluster ? 'removed' : 'modified';
             lines.push(`  <changed cluster="${escapeXmlAttr(id)}" change="${change}">`);
-            if (oldCluster) lines.push(`    <old>${escapeXmlText(serializeNodeXml(oldCluster, 0))}</old>`);
-            if (newCluster) lines.push(`    <new>${escapeXmlText(serializeNodeXml(newCluster, 0))}</new>`);
+            if (oldCluster) lines.push(`    <old>${serializeNodeXml(oldCluster, 0)}</old>`);
+            if (newCluster) lines.push(`    <new>${serializeNodeXml(newCluster, 0)}</new>`);
             lines.push('  </changed>');
         }
         return {

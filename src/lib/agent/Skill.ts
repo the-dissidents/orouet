@@ -43,7 +43,7 @@ orouet-cli status
 orouet-cli doc get --limit N [--commit COMMIT] [--id CONTAINER] [--offset N]
 orouet-cli doc clusters --id ID... [--commit COMMIT]
 orouet-cli doc empty-target --limit N [--offset N] [--commit COMMIT]
-orouet-cli find <pattern> --limit N [--side source|target|both] [--ignore-case] [--regex]
+orouet-cli find <pattern> --limit N [--context N] [--side source|target|both] [--ignore-case] [--regex]
 orouet-cli edit --base COMMIT [--label LABEL] [--dry-run] < patch.xml
 orouet-cli history log --limit N [--before COMMIT] [--raw]
 orouet-cli history show COMMIT [--doc]
@@ -135,14 +135,16 @@ Output root is \`<clusters commit="..." total="TOTAL" offset="N" limit="N">\`.
 
 ## \`find\`
 
-\`orouet-cli find "phrase" --limit 20 [--side source|target|both] [--ignore-case] [--regex]\`
+\`orouet-cli find "phrase" --limit 20 [--context 40] [--side source|target|both] [--ignore-case] [--regex]\`
+
+\`--context N\` controls how many characters of surrounding text are shown before/after
+matches (default 40). Multiple matches in the same cluster/side/block whose context windows
+overlap are merged into one snippet with multiple \`<hit>\` elements.
 
 Output:
 \`\`\`xml
 <matches commit="1234" query="phrase" side="both" total="2" returned="2">
-  <match cluster="8f3a1c2d" side="target" block="0" occurrence="0">
-    <before>...</before><hit>phrase</hit><after>...</after>
-  </match>
+  <match cluster="8f3a1c2d" side="target" block="0">Der <hit>phrase</hit> ist hier.</match>
 </matches>
 \`\`\`
 

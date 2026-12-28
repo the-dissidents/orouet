@@ -35,6 +35,9 @@ enum Command {
         ignore_case: bool,
         #[arg(long)]
         regex: bool,
+        /// Characters of context before/after each match (default 40)
+        #[arg(long)]
+        context: Option<u32>,
         #[arg(long)]
         offset: Option<u32>,
         #[arg(long)]
@@ -235,11 +238,12 @@ fn main() {
                 limit,
             }),
         },
-        Command::Find { pattern, side, ignore_case, regex, offset, limit } => AgentRequest::Find(FindParams {
+        Command::Find { pattern, side, ignore_case, regex, context, offset, limit } => AgentRequest::Find(FindParams {
             pattern,
             side,
             ignore_case,
             regex,
+            context,
             offset,
             limit,
         }),

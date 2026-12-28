@@ -131,6 +131,9 @@ pub struct FindParams {
     pub regex: bool,
     #[serde(default)]
     #[ts(optional)]
+    pub context: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
     pub offset: Option<u32>,
     pub limit: u32,
 }
@@ -285,6 +288,7 @@ mod tests {
                 side: Some("target".into()),
                 ignore_case: true,
                 regex: false,
+                context: Some(20),
                 offset: None,
                 limit: 5,
             }),

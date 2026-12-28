@@ -4,6 +4,24 @@ import { AgentError, type AgentRequest, type AgentResponse } from "../Protocol.t
 import { escapeRegExp, parseNonNegative, requireContext, validateLimit } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
+const DEFAULT_CONTEXT = 40;
+
+type RawMatch = {
+    cluster: string;
+    side: 'source' | 'target';
+    block: number;
+    occurrence: number;
+    text: string;
+    start: number;
+    end: number;
+};
+
+type Snippet = {
+    start: number;
+    end: number;
+    matches: RawMatch[];
+};
+
 export const findHandler: AgentHandler<Extract<AgentRequest, { method: 'find' }>['params']> = {
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
@@ -21,17 +39,9 @@ export const findHandler: AgentHandler<Extract<AgentRequest, { method: 'find' }>
         } catch (error) {
             throw new AgentError('invalid_request', `invalid search pattern: ${error instanceof Error ? error.message : String(error)}`);
         }
+        const contextLength = Math.max(0, Math.floor(params.context ?? DEFAULT_CONTEXT));
 
-        type FoundMatch = {
-            cluster: string;
-            side: 'source' | 'target';
-            block: number;
-            occurrence: number;
-            before: string;
-            hit: string;
-            after: string;
-        };
-        const matches: FoundMatch[] = [];
+        const matches: RawMatch[] = [];
         for (const pointer of documentNodes(context.content)) {
             if (!isCluster(pointer.node)) continue;
             const cluster = pointer.node as Cluster;
@@ -54,21 +64,62 @@ export const findHandler: AgentHandler<Extract<AgentRequest, { method: 'find' }>
                             side,
                             block: blockIndex,
                             occurrence: occurrence++,
-                            before: text.slice(0, start),
-                            hit: text.slice(start, end),
-                            after: text.slice(end),
+                            text,
+                            start,
+                            end,
                         });
                     }
                 }
             }
         }
+
         const offset = parseNonNegative(params.offset);
         const limit = validateLimit(params.limit);
         const selected = matches.slice(offset, offset + limit);
-        const lines = selected.map((m) =>
-            `  <match cluster="${escapeXmlAttr(m.cluster)}" side="${m.side}" block="${m.block}" occurrence="${m.occurrence}">` +
-            `<before>${escapeXmlText(m.before)}</before><hit>${escapeXmlText(m.hit)}</hit><after>${escapeXmlText(m.after)}</after>` +
-            `</match>`);
+
+        const groups = new Map<string, RawMatch[]>();
+        for (const match of selected) {
+            const key = `${match.cluster}\u0000${match.side}\u0000${match.block}`;
+            const group = groups.get(key);
+            if (group) group.push(match);
+            else groups.set(key, [match]);
+        }
+
+        const lines: string[] = [];
+        for (const group of groups.values()) {
+            const snippets: Snippet[] = [];
+            for (const match of group) {
+                const windowStart = Math.max(0, match.start - contextLength);
+                const windowEnd = Math.min(match.text.length, match.end + contextLength);
+                const previous = snippets.at(-1);
+                if (previous && windowStart <= previous.end) {
+                    previous.end = Math.max(previous.end, windowEnd);
+                    previous.matches.push(match);
+                } else {
+                    snippets.push({ start: windowStart, end: windowEnd, matches: [match] });
+                }
+            }
+            for (const snippet of snippets) {
+                const text = snippet.matches[0].text;
+                let cursor = snippet.start;
+                let body = '';
+                for (const match of snippet.matches) {
+                    if (match.start > cursor) {
+                        body += escapeXmlText(text.slice(cursor, match.start));
+                    }
+                    body += `<hit>${escapeXmlText(text.slice(match.start, match.end))}</hit>`;
+                    cursor = match.end;
+                }
+                if (cursor < snippet.end) {
+                    body += escapeXmlText(text.slice(cursor, snippet.end));
+                }
+                const first = snippet.matches[0];
+                lines.push(
+                    `  <match cluster="${escapeXmlAttr(first.cluster)}" side="${first.side}" block="${first.block}">${body}</match>`,
+                );
+            }
+        }
+
         const output = [
             `<matches commit="${escapeXmlAttr(String(context.currentCommitId))}" query="${escapeXmlAttr(pattern)}" side="${sideParam}" total="${matches.length}" returned="${selected.length}">`,
             ...lines,
