@@ -156,12 +156,10 @@ export class DocumentContext {
 
     static #demoDocument(clusters: string[]): DocumentData {
         const nodes = clusters.map((text, i) => {
-            const _id = `demo-${i}` as Id<Cluster>;
             return makeCluster(
                 [makeBlock(PaneSchema.text(text.trim()))],
                 [makeBlock()],
                 'text',
-                _id,
             );
         });
         return {
