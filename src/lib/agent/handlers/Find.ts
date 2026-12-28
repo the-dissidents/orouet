@@ -34,7 +34,7 @@ overlap are merged into one snippet with multiple \`<hit>\` elements.
 Output:
 \`\`\`xml
 <matches commit="1234" query="phrase" side="both" total="2" returned="2">
-  <match cluster="8f3a1c2d" side="target" block="0">Der <hit>phrase</hit> ist hier.</match>
+  <match cluster="8f3a" side="target" block="0">Der <hit>phrase</hit> ist hier.</match>
 </matches>
 \`\`\``,
     async handle(ctx, params): Promise<AgentResponse> {

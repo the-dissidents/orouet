@@ -285,4 +285,28 @@ describe("AgentEdits", () => {
         expectError(() => buildEditTransform(doc, parseEditXml('<edits><cluster id="aaaa"><target><p>x</p></target></cluster></edits>')), 'ambiguous_cluster');
         expectError(() => buildEditTransform(doc, parseEditXml('<edits><replace side="target" scope="document"><old>a</old><new>a</new><extra/></replace></edits>')), 'invalid_edit');
     });
+
+    it("omits or clears source/target sides on updates and inserted nodes", () => {
+        const doc = makeDoc([cluster('c1', 'Hello', 'old')]);
+
+        const unchanged = buildEditTransform(doc, parseEditXml(
+            `<edits><cluster id="c1"><target><p>new</p></target></cluster></edits>`)).transform.doc as Doc;
+        const c1 = unchanged.child(0) as Cluster;
+        expect(c1.child(0).textContent).toBe('Hello');
+        expect(c1.child(1).textContent).toBe('new');
+
+        const cleared = buildEditTransform(doc, parseEditXml(
+            `<edits><cluster id="c1"><target/></cluster></edits>`)).transform.doc as Doc;
+        const c2 = cleared.child(0) as Cluster;
+        expect(c2.child(0).textContent).toBe('Hello');
+        expect(c2.child(1).textContent).toBe('');
+        expect(c2.child(1).childCount).toBe(1);
+
+        const inserted = buildEditTransform(doc, parseEditXml(
+            `<edits><append><cluster kind="text"><source><p>Only source</p></source></cluster></append></edits>`)).transform.doc as Doc;
+        const newCluster = inserted.child(1) as Cluster;
+        expect(newCluster.child(0).textContent).toBe('Only source');
+        expect(newCluster.child(1).textContent).toBe('');
+        expect(newCluster.child(1).childCount).toBe(1);
+    });
 });

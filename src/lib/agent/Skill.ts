@@ -51,15 +51,15 @@ The document is one recursive tree shared by source and target.
 
 \`\`\`xml
 <doc>
-  <container id="c1" type="section">
-    <cluster id="u1" kind="h1">
+  <container id="c9d0" type="section">
+    <cluster id="8f3a" kind="h1">
       <source><p>Chapter One</p></source>
       <target><p>第一章</p></target>
     </cluster>
-    <container id="c2" type="blockquote">
-      <cluster id="u2" kind="text">
+    <container id="1b2c" type="blockquote">
+      <cluster id="4d5e" kind="text">
         <source><p>Quoted text.</p></source>
-        <target><p>引文。</p></target>
+        <target/>
       </cluster>
     </container>
   </container>
@@ -67,11 +67,14 @@ The document is one recursive tree shared by source and target.
 \`\`\`
 
 - \`container\` has \`id\` and \`type\`. Containers can nest.
-- \`cluster\` has \`id\` and \`kind\`, and always exactly one \`<source>\` and one \`<target>\`.
+- \`cluster\` has \`id\` and \`kind\`.
 - \`source\` and \`target\` contain one or more \`<p>\` blocks. Paragraph counts may differ between sides.
+- In document/insert/append XML, omitting \`<source>\` or \`<target>\` means an empty side; an explicit empty \`<source/>\` or \`<target/>\` also means one empty block. Read output always includes both sides.
+- In a \`<cluster>\` update inside \`<edits>\`, omitting a side means leave it unchanged; an empty \`<source/>\` or \`<target/>\` clears that side to one empty block.
 - Inline formatting: \`<em>...</em>\` is emphasis, \`<strong>...</strong>\` is keyword.
 - Empty blocks are written \`<p></p>\`.
 - Text preserves newlines and whitespace; escape \`&\`, \`<\`, and \`>\`.
+- Node IDs are UUIDs; any unambiguous prefix can be used wherever an ID is referenced. Outputs always show full IDs.
 
 Leaf kinds: ${AgentSpec.leafKinds.map((k) => `\`${k}\``).join(', ')}
 
@@ -128,7 +131,7 @@ If it fails with \`no_document\` or \`app_unavailable\`, tell the user to open a
 - One \`edit\` invocation is one atomic commit. Multiple operations in \`<edits>\` all succeed or fail together.
 - Never pass translation text on the command line. Send edit XML on stdin or via \`--file\`.
 - XML special characters must be escaped as \`&amp;\`, \`&lt;\`, \`&gt;\` (and \`&quot;\` in attributes).
-- Cluster IDs are stable UUIDs; unique prefixes are accepted when unambiguous.
+- Node IDs (clusters and containers) are stable UUIDs. Any unambiguous prefix can be used wherever an ID is referenced (\`--id\`, \`cluster\`, \`parent\`, \`before\`, \`after\`, edit \`id\` attributes, etc.); outputs always show full IDs.
 - Do not invent new node IDs. When inserting new nodes, omit \`id\` and use the \`<generated-id>\` values returned by the edit result.
 - Containers are shared by source and target; clusters pair a \`<source>\` and a \`<target>\`.
 - Use \`orouet-cli edit --dry-run --base COMMIT\` to validate an edit without committing.
@@ -174,7 +177,7 @@ Insertable container types: ${AgentSpec.insertableContainerTypes.map((k) => `\`$
 \`\`\`sh
 orouet-cli edit --base 1234 --label "agent:chapter-2" <<'XML'
 <edits>
-  <cluster id="8f3a1c2d">
+  <cluster id="8f3a">
     <target>
       <p>Translated paragraph.</p>
     </target>

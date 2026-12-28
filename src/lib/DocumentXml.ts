@@ -213,8 +213,8 @@ export function parseBlocks(el: XmlElement): Block[] {
         if (child.tag !== 'p') throw new DocumentXmlError(`expected <p> in <${el.tag}>, found <${child.tag}>`, child.line);
         blocks.push(parseBlock(child));
     }
-    if (blocks.length === 0) throw new DocumentXmlError(`<${el.tag}> must contain at least one <p>`, el.line);
-    return blocks;
+    // An empty side still has one empty block, matching the schema's block+ requirement.
+    return blocks.length === 0 ? [makeBlock()] : blocks;
 }
 
 function parseSide(el: XmlElement): { tag: 'source' | 'target'; blocks: Block[] } {
@@ -252,18 +252,22 @@ function parseCluster(el: XmlElement, opts?: ParseNodeOptions): Cluster {
     }
     if (!onlyWhitespaceOrElements(el.children)) throw new DocumentXmlError('unexpected text in <cluster>', el.line);
     const children = elements(el.children);
-    const sourceEl = children.find((c) => c.tag === 'source');
-    const targetEl = children.find((c) => c.tag === 'target');
-    if (!sourceEl) throw new DocumentXmlError('<cluster> is missing <source>', el.line);
-    if (!targetEl) throw new DocumentXmlError('<cluster> is missing <target>', el.line);
+    let sourceEl: XmlElement | undefined;
+    let targetEl: XmlElement | undefined;
     for (const child of children) {
-        if (child.tag !== 'source' && child.tag !== 'target') {
+        if (child.tag === 'source') {
+            if (sourceEl) throw new DocumentXmlError('duplicate <source> in <cluster>', child.line);
+            sourceEl = child;
+        } else if (child.tag === 'target') {
+            if (targetEl) throw new DocumentXmlError('duplicate <target> in <cluster>', child.line);
+            targetEl = child;
+        } else {
             throw new DocumentXmlError(`unexpected <${child.tag}> in <cluster>`, child.line);
         }
     }
-    const source = parseSide(sourceEl);
-    const target = parseSide(targetEl);
-    return makeCluster(source.blocks, target.blocks, kind, clusterId as Cluster['attrs']['id']);
+    const sourceBlocks = sourceEl ? parseBlocks(sourceEl) : [makeBlock()];
+    const targetBlocks = targetEl ? parseBlocks(targetEl) : [makeBlock()];
+    return makeCluster(sourceBlocks, targetBlocks, kind, clusterId as Cluster['attrs']['id']);
 }
 
 function parseContainer(el: XmlElement, opts?: ParseNodeOptions): Container {

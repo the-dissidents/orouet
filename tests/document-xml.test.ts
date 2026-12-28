@@ -51,12 +51,30 @@ describe("DocumentXml", () => {
         expect(c.child(1).child(0).child(0).marks[0].type.name).toBe('emphasis');
     });
 
+    it("allows omitted or empty source/target sides as empty blocks", () => {
+        const doc = parseDocumentXml(`
+            <doc>
+              <cluster id="both-omitted" kind="text"/>
+              <cluster id="source-only" kind="text"><source><p>Only source</p></source></cluster>
+              <cluster id="empty-tags" kind="text"><source/><target><p>Target</p></target></cluster>
+            </doc>
+        `);
+        const both = doc.child(0) as Cluster;
+        expect(both.child(0).textContent).toBe('');
+        expect(both.child(1).textContent).toBe('');
+        expect(both.child(0).childCount).toBe(1);
+        const sourceOnly = doc.child(1) as Cluster;
+        expect(sourceOnly.child(0).textContent).toBe('Only source');
+        expect(sourceOnly.child(1).textContent).toBe('');
+        const emptyTags = doc.child(2) as Cluster;
+        expect(emptyTags.child(0).textContent).toBe('');
+        expect(emptyTags.child(1).textContent).toBe('Target');
+    });
+
     it("rejects malformed XML, invalid structure and containment", () => {
         expect(() => parseDocumentXml('<doc><cluster id="a"></doc>')).toThrow(DocumentXmlError);
-        expect(() => parseDocumentXml('<doc><cluster id="a"><source><p>x</p></source></cluster></doc>'))
-            .toThrow(/missing <target>|<target>/);
-        expect(() => parseDocumentXml('<doc><cluster id="a"><source></source><target><p/></target></cluster></doc>'))
-            .toThrow(/at least one <p>/);
+        expect(() => parseDocumentXml('<doc><cluster id="a"><source><p>x</p></source><source><p>y</p></source></cluster></doc>'))
+            .toThrow(/duplicate <source>/);
         expect(() => parseDocumentXml('<doc><container id="l" type="list"><cluster id="a"><source><p>x</p></source><target><p>y</p></target></cluster></container></doc>'))
             .toThrow(/invalid-containment/);
     });

@@ -26,23 +26,28 @@ export const editHandler: AgentHandler<Extract<AgentRequest, { method: 'edit' }>
 \`orouet-cli edit --base COMMIT [--label LABEL] [--dry-run] [--file patch.xml]\`
 
 Reads an \`<edits>\` XML document. An edit script is a single \`<edits>\` root containing one or more operations.
-Operations run in listed order and the whole script is atomic.
+Operations run in listed order and the whole script is atomic. Anywhere an ID is expected, any
+unambiguous UUID prefix is accepted; the examples below use shortened IDs.
 
 ### Cluster update
 
 \`\`\`xml
 <edits>
-  <cluster id="8f3a1c2d" kind="text">
+  <cluster id="8f3a" kind="text">
     <target>
       <p>First paragraph.</p>
       <p>Second paragraph with <em>emphasis</em>.</p>
     </target>
   </cluster>
+  <cluster id="4d5e">
+    <target/>
+  </cluster>
 </edits>
 \`\`\`
 
-- \`id\` is required; unique prefixes are accepted.
+- \`id\` is required; any unambiguous UUID prefix is accepted.
 - Omitted \`<source>\`, \`<target>\`, or \`kind\` attributes/elements leave them unchanged.
+- An empty \`<source/>\` or \`<target/>\` clears that side to a single empty \`<p>\` block.
 - At least one field must change.
 - Replaces the whole cluster content for the given side, preserving the cluster ID.
 
@@ -50,7 +55,7 @@ Operations run in listed order and the whole script is atomic.
 
 \`\`\`xml
 <edits>
-  <replace side="target" cluster="8f3a1c2d">
+  <replace side="target" cluster="8f3a">
     <old>foresêt</old>
     <new>forêt</new>
   </replace>
@@ -77,17 +82,15 @@ Operations run in listed order and the whole script is atomic.
 
 \`\`\`xml
 <edits>
-  <insert parent="c1" index="0">
+  <insert parent="c9d0" index="0">
     <cluster kind="text">
       <source><p>New source.</p></source>
-      <target><p>New target.</p></target>
     </cluster>
   </insert>
-  <append parent="c1">
+  <append parent="1b2c">
     <container type="section">
       <cluster kind="text">
-        <source><p>More source.</p></source>
-        <target><p>More target.</p></target>
+        <target><p>New target only.</p></target>
       </cluster>
     </container>
   </append>
@@ -100,6 +103,8 @@ Operations run in listed order and the whole script is atomic.
   anchor to a sibling node by ID/prefix and are usually less error-prone.
 - \`<append parent="...">\` is a convenience alias for appending at the end.
 - Nodes use the normal \`<cluster>\` / \`<container>\` XML format.
+- In inserted/appended clusters, \`<source>\` and/or \`<target>\` may be omitted (or left empty)
+  when that side has no content; each defaults to a single empty \`<p>\` block.
 - Normally omit \`id\` on inserted nodes; do not generate UUIDs yourself. The app generates them and
   returns them as \`<generated-id id="..." type="cluster|container"/>\` children of \`<edit-result>\`.
 - Only provide \`id\` when importing node XML copied from an existing document and its IDs must be
@@ -111,9 +116,9 @@ Operations run in listed order and the whole script is atomic.
 
 \`\`\`xml
 <edits>
-  <move id="8f3a1c2d" before="9a4b5c6d"/>
-  <move id="9a4b5c6d" parent="c1" index="0"/>
-  <move id="sec1" parent="document"/>
+  <move id="8f3a" before="9a4b"/>
+  <move id="9a4b" parent="c9d0" index="0"/>
+  <move id="5e6f" parent="document"/>
 </edits>
 \`\`\`
 
@@ -128,7 +133,7 @@ Operations run in listed order and the whole script is atomic.
 
 \`\`\`xml
 <edits>
-  <remove id="8f3a1c2d"/>
+  <remove id="8f3a"/>
 </edits>
 \`\`\`
 
