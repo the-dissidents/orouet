@@ -27,7 +27,9 @@ Options:
 - \`--offset N\` default 0
 
 Output root is \`<document ...>\` for the root, or \`<container ...>\` for a container, with
-\`total\`, \`offset\`, and \`limit\` attributes describing that container's direct children.`,
+\`total\`, \`offset\`, and \`limit\` attributes describing that container's direct children.
+Each returned cluster/container also includes an \`index="N"\` attribute with its child index
+inside its parent; these indices can be used by insert/move edit operations.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         let doc: Doc = context.content;
@@ -75,7 +77,10 @@ Output root is \`<document ...>\` for the root, or \`<container ...>\` for a con
             return {
                 ok: true,
                 commit,
-                output: addRootAttrs(serializeNodeXml(filtered, 0), attrs),
+                output: addRootAttrs(serializeNodeXml(filtered, 0, {
+                    includeIndices: true,
+                    childIndexOffset: offset,
+                }), attrs),
             };
         }
 
@@ -83,7 +88,12 @@ Output root is \`<document ...>\` for the root, or \`<container ...>\` for a con
         return {
             ok: true,
             commit,
-            output: serializeDocumentXml(filtered, { tag: 'document', attrs }),
+            output: serializeDocumentXml(filtered, {
+                tag: 'document',
+                attrs,
+                includeIndices: true,
+                indexOffset: offset,
+            }),
         };
     },
 };

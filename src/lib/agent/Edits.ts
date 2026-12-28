@@ -2,7 +2,7 @@ import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 import { AgentError } from "./Protocol.ts";
 import { DocumentXmlError, elements, onlyWhitespaceOrElements, parseBlockNode, parseBlocks, parseXml, type XmlElement } from "../DocumentXml.ts";
-import { ClusterKind, ClusterKinds, documentNodes, findNodeByIdPrefix, isBlock, isCluster, isContainer, makeCluster, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc, type NodePointer, type Side } from "../Schema.ts";
+import { ClusterKind, ClusterKinds, documentNodes, findNodeById, findNodeByIdPrefix, isBlock, isCluster, isContainer, isDoc, makeCluster, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc, type NodePointer, type Side } from "../Schema.ts";
 
 export type ClusterEdit = {
     type: 'cluster';
@@ -33,11 +33,27 @@ export type InsertEdit = {
     type: 'insert';
     parent?: string;
     index?: number;
+    before?: string;
+    after?: string;
     nodes: BlockNode[];
     generatedIds: GeneratedId[];
 };
 
-export type EditOperation = ClusterEdit | ReplaceEdit | InsertEdit;
+export type MoveEdit = {
+    type: 'move';
+    id: string;
+    parent?: string;
+    index?: number;
+    before?: string;
+    after?: string;
+};
+
+export type RemoveEdit = {
+    type: 'remove';
+    id: string;
+};
+
+export type EditOperation = ClusterEdit | ReplaceEdit | InsertEdit | MoveEdit | RemoveEdit;
 export type EditPlan = { operations: EditOperation[] };
 
 export type EditResult = {
@@ -45,6 +61,8 @@ export type EditResult = {
     clusterEdits: number;
     replacements: number;
     insertions: number;
+    moves: number;
+    removals: number;
     generatedIds: GeneratedId[];
 };
 
@@ -185,8 +203,25 @@ function parseReplaceEdit(el: XmlElement): ReplaceEdit {
     };
 }
 
+function parsePositionAttrs(el: XmlElement): { index?: number, before?: string, after?: string } {
+    const index = parseNonNegativeInt(el, 'index');
+    const before = el.attrs.before;
+    const after = el.attrs.after;
+    if (before !== undefined && before.length === 0) {
+        throw new AgentError('invalid_edit', `line ${el.line}: before cannot be empty`);
+    }
+    if (after !== undefined && after.length === 0) {
+        throw new AgentError('invalid_edit', `line ${el.line}: after cannot be empty`);
+    }
+    const count = [index !== undefined, before !== undefined, after !== undefined].filter(Boolean).length;
+    if (count > 1) {
+        throw new AgentError('invalid_edit', `line ${el.line}: specify only one of index, before, or after`);
+    }
+    return { index, before, after };
+}
+
 function parseInsertEdit(el: XmlElement, append: boolean): InsertEdit {
-    checkAttrs(el, append ? ['parent'] : ['parent', 'index']);
+    checkAttrs(el, append ? ['parent'] : ['parent', 'index', 'before', 'after']);
     if (!onlyWhitespaceOrElements(el.children)) {
         throw new AgentError('invalid_edit', `line ${el.line}: unexpected text in <${el.tag}>`);
     }
@@ -211,8 +246,40 @@ function parseInsertEdit(el: XmlElement, append: boolean): InsertEdit {
     if (parent !== undefined && parent.length === 0) {
         throw new AgentError('invalid_edit', `line ${el.line}: parent cannot be empty`);
     }
-    const index = append ? undefined : parseNonNegativeInt(el, 'index');
-    return { type: 'insert', parent, index, nodes, generatedIds };
+    const position = append ? {} : parsePositionAttrs(el);
+    return { type: 'insert', parent, ...position, nodes, generatedIds };
+}
+
+function parseMoveEdit(el: XmlElement): MoveEdit {
+    checkAttrs(el, ['id', 'parent', 'index', 'before', 'after']);
+    if (!onlyWhitespaceOrElements(el.children)) {
+        throw new AgentError('invalid_edit', `line ${el.line}: unexpected text in <move>`);
+    }
+    const children = elements(el.children);
+    if (children.length > 0) {
+        throw new AgentError('invalid_edit', `line ${children[0].line}: unexpected <${children[0].tag}> in <move>`);
+    }
+    const id = el.attrs.id;
+    if (!id) throw new AgentError('invalid_edit', `line ${el.line}: <move> is missing id`);
+    const parent = el.attrs.parent;
+    if (parent !== undefined && parent.length === 0) {
+        throw new AgentError('invalid_edit', `line ${el.line}: parent cannot be empty`);
+    }
+    return { type: 'move', id, parent, ...parsePositionAttrs(el) };
+}
+
+function parseRemoveEdit(el: XmlElement): RemoveEdit {
+    checkAttrs(el, ['id']);
+    if (!onlyWhitespaceOrElements(el.children)) {
+        throw new AgentError('invalid_edit', `line ${el.line}: unexpected text in <remove>`);
+    }
+    const children = elements(el.children);
+    if (children.length > 0) {
+        throw new AgentError('invalid_edit', `line ${children[0].line}: unexpected <${children[0].tag}> in <remove>`);
+    }
+    const id = el.attrs.id;
+    if (!id) throw new AgentError('invalid_edit', `line ${el.line}: <remove> is missing id`);
+    return { type: 'remove', id };
 }
 
 export function parseEditXml(xml: string): EditPlan {
@@ -241,6 +308,8 @@ export function parseEditXml(xml: string): EditPlan {
         else if (child.tag === 'replace') operations.push(parseReplaceEdit(child));
         else if (child.tag === 'insert') operations.push(parseInsertEdit(child, false));
         else if (child.tag === 'append') operations.push(parseInsertEdit(child, true));
+        else if (child.tag === 'move') operations.push(parseMoveEdit(child));
+        else if (child.tag === 'remove') operations.push(parseRemoveEdit(child));
         else throw new AgentError('invalid_edit', `line ${child.line}: unexpected <${child.tag}> in <edits>`);
     }
     if (operations.length === 0) {
@@ -375,30 +444,133 @@ function applyReplaceOperation(
     return pending.length;
 }
 
-function resolveInsertParent(doc: Doc, parentId: string | undefined): { parent: Doc | Container; pos: number | null } {
-    if (parentId === undefined) return { parent: doc, pos: null };
-    const pointer = findNodeByIdPrefix(doc, parentId);
+type ParentLocation = { parent: Doc | Container; pos: number | null };
+
+function resolveNode(doc: Doc, prefix: string): NodePointer {
+    const pointer = findNodeByIdPrefix(doc, prefix);
     if (pointer === 'ambiguous') {
-        throw new AgentError('ambiguous_cluster', `node id prefix ${parentId} is ambiguous`);
+        throw new AgentError('ambiguous_cluster', `node id prefix ${prefix} is ambiguous`);
     }
-    if (!pointer) throw new AgentError('unknown_cluster', `node ${parentId} was not found`);
+    if (!pointer) throw new AgentError('unknown_cluster', `node ${prefix} was not found`);
+    return pointer;
+}
+
+function resolveContainerParent(doc: Doc, parentId: string): ParentLocation {
+    if (parentId === 'root' || parentId === 'document') return { parent: doc, pos: null };
+    const pointer = resolveNode(doc, parentId);
     if (!isContainer(pointer.node)) {
         throw new AgentError('invalid_edit', `node ${parentId} is not a container`);
     }
     return { parent: pointer.node, pos: pointer.pos };
 }
 
-function applyInsertOperation(doc: Doc, tr: Transform, operation: InsertEdit): number {
-    const { parent, pos } = resolveInsertParent(doc, operation.parent);
-    const index = operation.index ?? parent.childCount;
-    if (index < 0 || index > parent.childCount) {
-        throw new AgentError('invalid_edit',
-            `insert index ${index} is out of range for parent with ${parent.childCount} children`);
+function resolveInsertParent(doc: Doc, parentId: string | undefined): ParentLocation {
+    if (parentId === undefined) return { parent: doc, pos: null };
+    return resolveContainerParent(doc, parentId);
+}
+
+function resolveMoveDestination(doc: Doc, parentId: string | undefined, node: NodePointer): ParentLocation {
+    if (parentId === undefined) {
+        if (isDoc(node.parent)) return { parent: doc, pos: null };
+        const parentPointer = findNodeById(doc, node.parent.attrs.id as string);
+        if (!parentPointer || !isContainer(parentPointer.node)) {
+            throw new AgentError('invalid_edit', `could not resolve parent of node ${node.node.attrs.id}`);
+        }
+        return { parent: parentPointer.node, pos: parentPointer.pos };
     }
-    let insertPos = pos === null ? 0 : pos + 1;
-    for (let i = 0; i < index; i++) insertPos += parent.child(i).nodeSize;
-    tr.insert(insertPos, Fragment.fromArray(operation.nodes));
+    const destination = resolveContainerParent(doc, parentId);
+    if (isContainer(destination.parent)) {
+        const destinationId = destination.parent.attrs.id as string;
+        if (destinationId === node.node.attrs.id
+            || destination.parent === node.node
+            || (isContainer(node.node) && [...documentNodes(doc)]
+                .filter((p) => p.node.attrs.id === destinationId)
+                .some((p) => p.ancestors.some((a) => a.attrs.id === node.node.attrs.id)))) {
+            throw new AgentError('invalid_edit', `cannot move node ${node.node.attrs.id} into itself or its descendant`);
+        }
+    }
+    return destination;
+}
+
+function resolveInsertionIndex(
+    doc: Doc,
+    destination: ParentLocation,
+    position: { index?: number, before?: string, after?: string },
+): number {
+    const { parent, pos } = destination;
+    if (position.index !== undefined) {
+        if (position.index < 0 || position.index > parent.childCount) {
+            throw new AgentError('invalid_edit',
+                `insert index ${position.index} is out of range for parent with ${parent.childCount} children`);
+        }
+        return position.index;
+    }
+    const anchorId = position.before ?? position.after;
+    if (anchorId !== undefined) {
+        const anchor = resolveNode(doc, anchorId);
+        const childBase = pos === null ? 0 : pos + 1;
+        const relative = anchor.pos - childBase;
+        let offset = 0;
+        for (let i = 0; i < parent.childCount; i++) {
+            if (offset === relative) {
+                return position.after !== undefined ? i + 1 : i;
+            }
+            offset += parent.child(i).nodeSize;
+        }
+        throw new AgentError('invalid_edit', `anchor node ${anchorId} is not a child of the destination parent`);
+    }
+    return parent.childCount;
+}
+
+function insertionPosition(destination: ParentLocation, index: number): number {
+    let pos = destination.pos === null ? 0 : destination.pos + 1;
+    for (let i = 0; i < index; i++) pos += destination.parent.child(i).nodeSize;
+    return pos;
+}
+
+function applyInsertOperation(doc: Doc, tr: Transform, operation: InsertEdit): number {
+    const destination = resolveInsertParent(doc, operation.parent);
+    const index = resolveInsertionIndex(doc, destination, operation);
+    tr.insert(insertionPosition(destination, index), Fragment.fromArray(operation.nodes));
     return operation.nodes.length;
+}
+
+function applyMoveOperation(doc: Doc, tr: Transform, operation: MoveEdit): number {
+    const pointer = resolveNode(doc, operation.id);
+    const destinationBefore = resolveMoveDestination(doc, operation.parent, pointer);
+    const anchorId = operation.before ?? operation.after;
+    if (anchorId !== undefined) {
+        const anchor = resolveNode(doc, anchorId);
+        if (anchor.node.attrs.id === pointer.node.attrs.id) {
+            throw new AgentError('invalid_edit', `cannot move node ${operation.id} relative to itself`);
+        }
+    }
+
+    const destinationParentId = isContainer(destinationBefore.parent)
+        ? destinationBefore.parent.attrs.id as string
+        : undefined;
+
+    tr.delete(pointer.pos, pointer.pos + pointer.node.nodeSize);
+    const nextDoc = tr.doc as Doc;
+    let destinationAfter: ParentLocation;
+    if (destinationParentId === undefined) {
+        destinationAfter = { parent: nextDoc, pos: null };
+    } else {
+        const parentPointer = findNodeById(nextDoc, destinationParentId);
+        if (!parentPointer || !isContainer(parentPointer.node)) {
+            throw new AgentError('invalid_edit', `destination container ${destinationParentId} was not found`);
+        }
+        destinationAfter = { parent: parentPointer.node, pos: parentPointer.pos };
+    }
+    const index = resolveInsertionIndex(nextDoc, destinationAfter, operation);
+    tr.insert(insertionPosition(destinationAfter, index), pointer.node);
+    return 1;
+}
+
+function applyRemoveOperation(doc: Doc, tr: Transform, operation: RemoveEdit): number {
+    const pointer = resolveNode(doc, operation.id);
+    tr.delete(pointer.pos, pointer.pos + pointer.node.nodeSize);
+    return 1;
 }
 
 export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
@@ -406,6 +578,8 @@ export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
     let clusterEdits = 0;
     let replacements = 0;
     let insertions = 0;
+    let moves = 0;
+    let removals = 0;
     const generatedIds: GeneratedId[] = [];
 
     for (const operation of plan.operations) {
@@ -420,9 +594,13 @@ export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
             clusterEdits++;
         } else if (operation.type === 'replace') {
             replacements += applyReplaceOperation(tr.doc as Doc, tr, operation);
-        } else {
+        } else if (operation.type === 'insert') {
             insertions += applyInsertOperation(tr.doc as Doc, tr, operation);
             generatedIds.push(...operation.generatedIds);
+        } else if (operation.type === 'move') {
+            moves += applyMoveOperation(tr.doc as Doc, tr, operation);
+        } else {
+            removals += applyRemoveOperation(tr.doc as Doc, tr, operation);
         }
     }
 
@@ -434,5 +612,5 @@ export function buildEditTransform(doc: Doc, plan: EditPlan): EditResult {
         throw new AgentError('invalid_edit',
             errors.map((e) => `${e.code}: ${e.message}`).join('; '));
     }
-    return { transform: tr, clusterEdits, replacements, insertions, generatedIds };
+    return { transform: tr, clusterEdits, replacements, insertions, moves, removals, generatedIds };
 }

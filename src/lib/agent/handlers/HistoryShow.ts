@@ -34,6 +34,7 @@ export const historyShowHandler: AgentHandler<Extract<AgentRequest, { method: 'h
             parts.push(serializeDocumentXml(doc, {
                 tag: 'document',
                 attrs: { commit: current, 'view-commit': params.commit },
+                includeIndices: true,
             }));
         }
         return { ok: true, commit: current, output: parts.join('\n') };

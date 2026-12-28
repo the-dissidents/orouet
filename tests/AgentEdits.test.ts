@@ -196,6 +196,69 @@ describe("AgentEdits", () => {
         ]);
     });
 
+    it("anchors insertion by sibling and supports move and remove operations", () => {
+        const doc = makeDoc([
+            cluster('a1', 'A', '甲'),
+            makeContainer('blockquote', [cluster('q1', 'Q1', '一'), cluster('q2', 'Q2', '二')], 'box' as any),
+            cluster('b2', 'B', '乙'),
+        ]);
+        const plan = parseEditXml(`
+            <edits>
+              <insert before="b2">
+                <cluster id="c3" kind="text"><source><p>C</p></source><target><p>丙</p></target></cluster>
+              </insert>
+              <insert parent="box" after="q1">
+                <cluster id="q3" kind="text"><source><p>Q3</p></source><target><p>三</p></target></cluster>
+              </insert>
+              <move id="b2" before="a1"/>
+              <move id="q2" before="q1"/>
+              <move id="c3" parent="box" index="0"/>
+              <remove id="a1"/>
+            </edits>
+        `);
+        const result = buildEditTransform(doc, plan);
+        const next = result.transform.doc as Doc;
+        expect(validateDocument(next)).toEqual([]);
+        expect(result.insertions).toBe(2);
+        expect(result.moves).toBe(3);
+        expect(result.removals).toBe(1);
+        expect([...Array(next.childCount)].map((_, i) => next.child(i).attrs.id)).toEqual(['b2', 'box']);
+        const box = next.child(1) as Container;
+        expect([...Array(box.childCount)].map((_, i) => box.child(i).attrs.id)).toEqual(['c3', 'q2', 'q1', 'q3']);
+    });
+
+    it("moves nodes to document root and rejects invalid moves/removals", () => {
+        const inner = makeContainer('blockquote', [cluster('c1', 'One', 'Eins')], 'inner' as any);
+        const outer = makeContainer('section', [inner], 'outer' as any);
+        const doc = makeDoc([cluster('b2', 'B', '乙'), outer]);
+
+        const moved = buildEditTransform(doc, parseEditXml(`<edits><move id="outer" parent="document" index="0"/></edits>`));
+        const next = moved.transform.doc as Doc;
+        expect(validateDocument(next)).toEqual([]);
+        expect([...Array(next.childCount)].map((_, i) => next.child(i).attrs.id)).toEqual(['outer', 'b2']);
+
+        const edit = (body: string) => parseEditXml(`<edits>${body}</edits>`);
+        expectError(() => buildEditTransform(doc, edit(`<move id="outer" parent="inner"/>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, edit(`<move id="c1" before="c1"/>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, edit(`<move id="c1" parent="inner" index="5"/>`)), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, edit(`<move id="nope" before="b2"/>`)), 'unknown_cluster');
+        expectError(() => buildEditTransform(doc, edit(`<remove id="nope"/>`)), 'unknown_cluster');
+        expectError(() => edit(`<move id="b2" index="0" before="outer"/>`), 'invalid_edit');
+        expectError(() => edit(`<remove/>`), 'invalid_edit');
+        expectError(() => edit(`<move/>`), 'invalid_edit');
+        expectError(() => edit(`<remove id="b2"><cluster id="x"/></remove>`), 'invalid_edit');
+        expectError(() => buildEditTransform(doc, edit(`
+            <insert parent="inner" before="b2">
+              <cluster id="x" kind="text"><source><p>x</p></source><target><p>y</p></target></cluster>
+            </insert>
+        `)), 'invalid_edit');
+        expectError(() => edit(`
+            <insert index="0" before="b2">
+              <cluster id="x" kind="text"><source><p>x</p></source><target><p>y</p></target></cluster>
+            </insert>
+        `), 'invalid_edit');
+    });
+
     it("rejects invalid insert/append operations", () => {
         const doc = makeDoc([makeContainer('blockquote', [cluster('q1', 'Quote', 'Zitat')], 'qcontainer' as any)]);
         const insertXml = (body: string) => parseEditXml(`<edits>${body}</edits>`);

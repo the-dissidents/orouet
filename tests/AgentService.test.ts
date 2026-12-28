@@ -185,6 +185,8 @@ describe("AgentService", () => {
         expect(page.output).toMatch(/^<container [^>]*total="3" offset="1" limit="2"/);
         expect(page.output).toContain('id="b"');
         expect(page.output).toContain('id="c"');
+        expect(page.output).toContain('index="1"');
+        expect(page.output).toContain('index="2"');
         expect(page.output).not.toContain('id="a"');
 
         const byId = await service.handle({

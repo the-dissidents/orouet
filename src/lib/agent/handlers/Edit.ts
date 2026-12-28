@@ -11,6 +11,8 @@ function editResultOutput(commit: string, result: EditResult, dryRun = false): s
         `cluster-edits="${result.clusterEdits}"`,
         `replacements="${result.replacements}"`,
         `insertions="${result.insertions}"`,
+        `moves="${result.moves}"`,
+        `removals="${result.removals}"`,
     ].filter(Boolean).join(' ');
     if (result.generatedIds.length === 0) return `<edit-result ${attrs}/>`;
     const lines = result.generatedIds.map((generated) =>
@@ -92,8 +94,10 @@ Operations run in listed order and the whole script is atomic.
 </edits>
 \`\`\`
 
-- \`parent\` is an optional container ID/prefix; omit it to insert into the document root.
-- \`index\` is an optional zero-based child index; omit it to append at the end.
+- \`parent\` is an optional container ID/prefix; omit it (or use \`document\`) to insert into the document root.
+- Position can be set with \`index="N"\`, \`before="ID"\`, \`after="ID"\`, or omitted to append at the end.
+  \`doc get\` includes \`index="N"\` attributes on nodes to make indices explicit; \`before\` / \`after\`
+  anchor to a sibling node by ID/prefix and are usually less error-prone.
 - \`<append parent="...">\` is a convenience alias for appending at the end.
 - Nodes use the normal \`<cluster>\` / \`<container>\` XML format.
 - Normally omit \`id\` on inserted nodes; do not generate UUIDs yourself. The app generates them and
@@ -101,7 +105,35 @@ Operations run in listed order and the whole script is atomic.
 - Only provide \`id\` when importing node XML copied from an existing document and its IDs must be
   preserved.
 - Container containment rules and unique IDs are validated against the whole document.
-- Useful for importing a subset of another document into the current document.`,
+- Useful for importing a subset of another document into the current document.
+
+### Move nodes
+
+\`\`\`xml
+<edits>
+  <move id="8f3a1c2d" before="9a4b5c6d"/>
+  <move id="9a4b5c6d" parent="c1" index="0"/>
+  <move id="sec1" parent="document"/>
+</edits>
+\`\`\`
+
+- \`id\` is the cluster or container to move (ID or unique prefix).
+- \`parent\` is the destination container; if omitted, the node stays in its current parent.
+  Use \`parent="document"\` (or \`"root"\`) to move a node to the document root.
+- Position inside the destination parent is \`index="N"\`, \`before="ID"\`, \`after="ID"\`, or omitted
+  to append. \`index\` is resolved after removing the moved node from its old position.
+- Moving a container carries its whole subtree; moving a node into itself or a descendant is rejected.
+
+### Remove nodes
+
+\`\`\`xml
+<edits>
+  <remove id="8f3a1c2d"/>
+</edits>
+\`\`\`
+
+- \`id\` is the cluster or container to remove (ID or unique prefix).
+- Removing a container removes its whole subtree.`,
     serialize: true,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);

@@ -314,23 +314,39 @@ function indent(level: number): string {
     return '  '.repeat(level);
 }
 
-export function serializeNodeXml(node: BlockNode, level = 0): string {
+export type SerializeNodeOptions = {
+    index?: number;
+    includeIndices?: boolean;
+    childIndexOffset?: number;
+};
+
+function indexAttribute(index: number | undefined): string {
+    return index === undefined ? '' : ` index="${index}"`;
+}
+
+export function serializeNodeXml(node: BlockNode, level = 0, opts?: SerializeNodeOptions): string {
+    const indexAttr = indexAttribute(opts?.index);
     if (isCluster(node)) {
         const source = node.child(0);
         const target = node.child(1);
         const sourceBlocks = source.children.map((b) => `<p>${serializeInline(b.children)}</p>`).join('');
         const targetBlocks = target.children.map((b) => `<p>${serializeInline(b.children)}</p>`).join('');
-        return `${indent(level)}<cluster id="${escapeXmlAttr(node.attrs.id)}" kind="${escapeXmlAttr(node.attrs.kind)}">
+        return `${indent(level)}<cluster id="${escapeXmlAttr(node.attrs.id)}" kind="${escapeXmlAttr(node.attrs.kind)}"${indexAttr}>
 ${indent(level + 1)}<source>${sourceBlocks}</source>
 ${indent(level + 1)}<target>${targetBlocks}</target>
 ${indent(level)}</cluster>`;
     }
     if (isContainer(node)) {
-        const inner = node.children.map((child) => serializeNodeXml(child as BlockNode, level + 1)).join('\n');
+        const childIndexOffset = opts?.childIndexOffset ?? 0;
+        const inner = node.children.map((child, i) => serializeNodeXml(child as BlockNode, level + 1, {
+            index: opts?.includeIndices ? childIndexOffset + i : undefined,
+            includeIndices: opts?.includeIndices,
+            childIndexOffset: 0,
+        })).join('\n');
         if (node.childCount === 0) {
-            return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}"></container>`;
+            return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}"${indexAttr}></container>`;
         }
-        return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}">
+        return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}"${indexAttr}>
 ${inner}
 ${indent(level)}</container>`;
     }
@@ -339,13 +355,18 @@ ${indent(level)}</container>`;
 
 export function serializeDocumentXml(
     doc: Doc,
-    opts?: { tag?: string; attrs?: Record<string, string> },
+    opts?: { tag?: string, attrs?: Record<string, string>, includeIndices?: boolean, indexOffset?: number },
 ): string {
     const tag = opts?.tag ?? 'doc';
     const attrs = Object.entries(opts?.attrs ?? {})
         .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
         .join('');
-    const inner = doc.children.map((child) => serializeNodeXml(child as BlockNode, 1)).join('\n');
+    const indexOffset = opts?.indexOffset ?? 0;
+    const inner = doc.children.map((child, i) => serializeNodeXml(child as BlockNode, 1, {
+        index: opts?.includeIndices ? indexOffset + i : undefined,
+        includeIndices: opts?.includeIndices,
+        childIndexOffset: 0,
+    })).join('\n');
     return inner === '' ? `<${tag}${attrs}></${tag}>` : `<${tag}${attrs}>\n${inner}\n</${tag}>`;
 }
 
