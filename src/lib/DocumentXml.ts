@@ -1,7 +1,7 @@
 import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { ClusterKind, ClusterKinds, ContainerType, canContain, isCluster, isContainer, makeBlock, makeCluster, makeContainer, makeDoc, PaneSchema, validateDocument, type Block, type BlockNode, type Cluster, type Container, type Doc } from "./Schema.ts";
 
-type XmlElement = {
+export type XmlElement = {
     tag: string;
     attrs: Record<string, string>;
     children: (XmlElement | string)[];
@@ -37,7 +37,7 @@ function decodeEntities(text: string, line: number): string {
     });
 }
 
-function parseXml(xml: string): XmlElement[] {
+export function parseXml(xml: string): XmlElement[] {
     const roots: XmlElement[] = [];
     const stack: XmlElement[] = [];
     let i = 0;
@@ -170,11 +170,11 @@ function parseXml(xml: string): XmlElement[] {
     return roots;
 }
 
-function elements(children: (XmlElement | string)[]): XmlElement[] {
+export function elements(children: (XmlElement | string)[]): XmlElement[] {
     return children.filter((c): c is XmlElement => typeof c !== 'string');
 }
 
-function onlyWhitespaceOrElements(children: (XmlElement | string)[]) {
+export function onlyWhitespaceOrElements(children: (XmlElement | string)[]) {
     return children.every((c) => typeof c !== 'string' || c.trim() === '');
 }
 
@@ -198,15 +198,12 @@ function parseInline(children: (XmlElement | string)[], marks: readonly Mark[] =
     return result;
 }
 
-function parseBlock(el: XmlElement): Block {
+export function parseBlock(el: XmlElement): Block {
     if (el.tag !== 'p') throw new DocumentXmlError(`expected <p> block, found <${el.tag}>`, el.line);
     return makeBlock(parseInline(el.children));
 }
 
-function parseSide(el: XmlElement): { tag: 'source' | 'target'; blocks: Block[] } {
-    if (el.tag !== 'source' && el.tag !== 'target') {
-        throw new DocumentXmlError(`expected <source> or <target>, found <${el.tag}>`, el.line);
-    }
+export function parseBlocks(el: XmlElement): Block[] {
     const blocks: Block[] = [];
     for (const child of el.children) {
         if (typeof child === 'string') {
@@ -217,7 +214,14 @@ function parseSide(el: XmlElement): { tag: 'source' | 'target'; blocks: Block[] 
         blocks.push(parseBlock(child));
     }
     if (blocks.length === 0) throw new DocumentXmlError(`<${el.tag}> must contain at least one <p>`, el.line);
-    return { tag: el.tag, blocks };
+    return blocks;
+}
+
+function parseSide(el: XmlElement): { tag: 'source' | 'target'; blocks: Block[] } {
+    if (el.tag !== 'source' && el.tag !== 'target') {
+        throw new DocumentXmlError(`expected <source> or <target>, found <${el.tag}>`, el.line);
+    }
+    return { tag: el.tag, blocks: parseBlocks(el) };
 }
 
 function requireAttr(el: XmlElement, name: string): string {
@@ -265,19 +269,19 @@ function parseNode(el: XmlElement): BlockNode {
     throw new DocumentXmlError(`expected <container> or <cluster>, found <${el.tag}>`, el.line);
 }
 
-function escapeText(text: string): string {
+export function escapeXmlText(text: string): string {
     return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function escapeAttr(text: string): string {
-    return escapeText(text).replaceAll('"', '&quot;');
+export function escapeXmlAttr(text: string): string {
+    return escapeXmlText(text).replaceAll('"', '&quot;');
 }
 
 function serializeInline(children: readonly PMNode[]): string {
     let out = '';
     for (const child of children) {
         if (child.isText) {
-            let text = escapeText(child.text ?? '');
+            let text = escapeXmlText(child.text ?? '');
             const emphasis = child.marks.some((m) => m.type === PaneSchema.marks.emphasis);
             const keyword = child.marks.some((m) => m.type === PaneSchema.marks.keyword);
             if (keyword) text = `<strong>${text}</strong>`;
@@ -296,32 +300,39 @@ function indent(level: number): string {
     return '  '.repeat(level);
 }
 
-function serializeNode(node: BlockNode, level: number): string {
+export function serializeNodeXml(node: BlockNode, level = 0): string {
     if (isCluster(node)) {
         const source = node.child(0);
         const target = node.child(1);
         const sourceBlocks = source.children.map((b) => `<p>${serializeInline(b.children)}</p>`).join('');
         const targetBlocks = target.children.map((b) => `<p>${serializeInline(b.children)}</p>`).join('');
-        return `${indent(level)}<cluster id="${escapeAttr(node.attrs.id)}" kind="${escapeAttr(node.attrs.kind)}">
+        return `${indent(level)}<cluster id="${escapeXmlAttr(node.attrs.id)}" kind="${escapeXmlAttr(node.attrs.kind)}">
 ${indent(level + 1)}<source>${sourceBlocks}</source>
 ${indent(level + 1)}<target>${targetBlocks}</target>
 ${indent(level)}</cluster>`;
     }
     if (isContainer(node)) {
-        const inner = node.children.map((child) => serializeNode(child as BlockNode, level + 1)).join('\n');
+        const inner = node.children.map((child) => serializeNodeXml(child as BlockNode, level + 1)).join('\n');
         if (node.childCount === 0) {
-            return `${indent(level)}<container id="${escapeAttr(node.attrs.id)}" type="${escapeAttr(node.attrs.type)}"></container>`;
+            return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}"></container>`;
         }
-        return `${indent(level)}<container id="${escapeAttr(node.attrs.id)}" type="${escapeAttr(node.attrs.type)}">
+        return `${indent(level)}<container id="${escapeXmlAttr(node.attrs.id)}" type="${escapeXmlAttr(node.attrs.type)}">
 ${inner}
 ${indent(level)}</container>`;
     }
     throw new Error('unexpected node');
 }
 
-export function serializeDocumentXml(doc: Doc): string {
-    const inner = doc.children.map((child) => serializeNode(child as BlockNode, 1)).join('\n');
-    return inner === '' ? '<doc></doc>' : `<doc>\n${inner}\n</doc>`;
+export function serializeDocumentXml(
+    doc: Doc,
+    opts?: { tag?: string; attrs?: Record<string, string> },
+): string {
+    const tag = opts?.tag ?? 'doc';
+    const attrs = Object.entries(opts?.attrs ?? {})
+        .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
+        .join('');
+    const inner = doc.children.map((child) => serializeNodeXml(child as BlockNode, 1)).join('\n');
+    return inner === '' ? `<${tag}${attrs}></${tag}>` : `<${tag}${attrs}>\n${inner}\n</${tag}>`;
 }
 
 export function parseDocumentXml(xml: string): Doc {

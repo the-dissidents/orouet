@@ -5,6 +5,8 @@
   import { DocumentContext } from '#lib/DocumentContext.svelte.ts';
   import { documentNodes, enclosingCluster, enclosingSide, isCluster, PaneSchema } from '#lib/Schema.ts';
   import { Backend } from '#lib/Backend.ts';
+  import { AgentService } from '#lib/agent/Service.ts';
+  import { startAgentBridge } from '#lib/agent/Bridge.ts';
   import { NodeSelection, type Selection } from 'prosemirror-state';
 
   import { Memorized } from '#lib/details/Memorized.svelte.ts';
@@ -30,7 +32,7 @@
     document.documentElement.dir = getTextDirection(lang);
   });
 
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { wait } from '#lib/details/Util.ts';
 
   import text from '../data/kafka.txt?raw';
@@ -122,6 +124,30 @@
 
   let status = $state('ok');
   let path = $state('');
+
+  let stopAgentBridge: (() => Promise<void>) | undefined;
+  onMount(() => {
+    let disposed = false;
+    const service = new AgentService({
+      getContext: () => ctx,
+      setContext: (next, nextPath) => {
+        ctx = next;
+        path = nextPath ?? next.path ?? '';
+      },
+    });
+    void startAgentBridge(service)
+      .then((stop) => {
+        if (disposed) void stop();
+        else stopAgentBridge = stop;
+      })
+      .catch((error) => console.warn('failed to start agent bridge', error));
+    return () => {
+      disposed = true;
+      const stop = stopAgentBridge;
+      stopAgentBridge = undefined;
+      void stop?.();
+    };
+  });
 
   async function init() {
     const version = await getVersion();

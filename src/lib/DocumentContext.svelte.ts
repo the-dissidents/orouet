@@ -13,6 +13,7 @@ import { LocaleId } from "./LocaleId.ts";
 import { Text as LegacyText } from "./legacy/TextSchema.ts";
 import { type SideMeta, type DocumentData } from "./DocumentData.ts";
 import { SqliteVersionControl } from "./VersionControl.ts";
+import { AgentError } from "./agent/Protocol.ts";
 
 function transformToSteps(tr: Transform): StepsJson | undefined {
     if (tr.steps.length === 0) return undefined;
@@ -87,10 +88,14 @@ export class DocumentContext {
         return await VcsBackend.convertLegacy(document, legacy.chats);
     }
 
+    static async createFromData(document: DocumentData, path?: string) {
+        const snapshot = await VcsBackend.create(document, [], path);
+        return DocumentContext.#fromSnapshot(snapshot);
+    }
+
     static async createDemo(clusters: string[]) {
         const document = DocumentContext.#demoDocument(clusters);
-        const snapshot = await VcsBackend.create(document, []);
-        return DocumentContext.#fromSnapshot(snapshot);
+        return await DocumentContext.createFromData(document);
     }
 
     static async fromTestClusters(clusters: string[]) {
@@ -188,6 +193,7 @@ export class DocumentContext {
         tr: Transform,
         opts?: {
             cid?: Id<DeltaCommit>;
+            label?: string;
             /** The editor already applied the transform and updated `content`. */
             internal?: boolean;
         },
@@ -202,6 +208,7 @@ export class DocumentContext {
             attrs: {
                 timestamp,
                 currentCluster: this.currentCluster,
+                ...(opts?.label ? { label: opts.label } : {}),
             },
             doc: transformToSteps(tr),
             parent: this.#currentCommit,
@@ -217,8 +224,29 @@ export class DocumentContext {
 
     async revertTo(cid: Id<Commit>) {
         await this.#vc.flush();
-        const tr = await this.#pathTransform(this.#currentCommit, cid);
-        Debug.assert(!!tr);
+        const tr = await this.#pathTransform(this.#currentCommit, cid, this.content);
+        this.content = tr.doc as Doc;
+        this.onTransform.dispatch(cid, tr);
+        this.onDocumentChanged.dispatch();
+        this.#currentCommit = cid;
+        this.#vc.setCurrent(cid);
+    }
+
+    /** Move the current graph revision without creating a commit, checked against a base revision. */
+    async checkoutRevision(cid: Id<Commit>, expectedBase: Id<Commit>) {
+        await this.#vc.flush();
+        if (this.#currentCommit !== expectedBase) {
+            throw new AgentError('stale_base',
+                `base ${expectedBase} is not current revision ${this.#currentCommit}`);
+        }
+        if (cid === expectedBase) return;
+
+        const baseDoc = this.content;
+        const tr = await this.#pathTransform(expectedBase, cid, baseDoc);
+        if (this.#currentCommit !== expectedBase || this.content !== baseDoc) {
+            throw new AgentError('stale_base',
+                `document changed while checking out revision ${cid}`);
+        }
         this.content = tr.doc as Doc;
         this.onTransform.dispatch(cid, tr);
         this.onDocumentChanged.dispatch();
@@ -228,14 +256,15 @@ export class DocumentContext {
 
     async getDocAtCommit(cid: Id<Commit>) {
         await this.#vc.flush();
-        const tr = await this.#pathTransform(this.#currentCommit, cid);
-        Debug.assert(!!tr);
+        const baseCommit = this.#currentCommit;
+        const baseDoc = this.content;
+        const tr = await this.#pathTransform(baseCommit, cid, baseDoc);
         return tr.doc as Doc;
     }
 
-    async #pathTransform(from: Id<Commit>, to: Id<Commit>): Promise<Transform> {
+    async #pathTransform(from: Id<Commit>, to: Id<Commit>, baseDoc: Doc): Promise<Transform> {
         const segments = await this.#vc.planPath(from, to);
-        const tr = new Transform(this.content);
+        const tr = new Transform(baseDoc);
         for (const segment of segments) {
             const steps = segment.direction === 'backward'
                 ? segment.doc?.invertedSteps

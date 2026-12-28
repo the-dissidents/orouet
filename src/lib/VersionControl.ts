@@ -53,6 +53,7 @@ export interface VersionControl {
         condition: BoundaryCondition,
         limit: number,
         extra?: readonly Id<Commit>[],
+        before?: Id<Commit> | null,
     ): Promise<HistoryWindow>;
 
     planPath(from: Id<Commit>, to: Id<Commit>): Promise<VcsPathSegment[]>;
@@ -281,6 +282,7 @@ export class SqliteVersionControl implements VersionControl {
         condition: BoundaryCondition,
         limit: number,
         extra: readonly Id<Commit>[] = [],
+        before: Id<Commit> | null = null,
     ) {
         // The backend cannot filter commits it has not seen yet. Flushing here
         // keeps graph updates aligned with the debounced outbox.
@@ -291,7 +293,7 @@ export class SqliteVersionControl implements VersionControl {
         }
 
         const page = await VcsBackend.visibleHistory(
-            this.docId, condition, null, limit, extra);
+            this.docId, condition, before, limit, extra);
         const entries: WindowEntry[] = page.entries.map((entry) => ({
             commit: entry.commit,
             parent: entry.parent,

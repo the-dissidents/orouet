@@ -3,6 +3,7 @@ name = "orouet"
 version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
+default-run = "orouet"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -29,3 +30,9 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 ts-rs = "12.0.1"
 log = "0.4.32"
 tauri-plugin-log = "2"
+getrandom = "0.3"
+clap = { version = "4", features = ["derive"] }
+
+[[bin]]
+name = "orouet-cli"
+path = "src/bin/orouet-cli.rs"

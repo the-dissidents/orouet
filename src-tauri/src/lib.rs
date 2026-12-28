@@ -1,4 +1,5 @@
 mod archive;
+pub mod agent;
 pub mod vcs;
 
 #[allow(clippy::missing_panics_doc)]
@@ -6,6 +7,10 @@ pub mod vcs;
 pub fn run() {
     tauri::Builder::default()
         .manage(vcs::VcsState::default())
+        .setup(|app| {
+            agent::bridge::start(app.handle().clone());
+            Ok(())
+        })
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
@@ -32,6 +37,7 @@ pub fn run() {
             vcs::vcs_plan_path,
             vcs::vcs_count,
             vcs::vcs_save_as,
+            agent::bridge::agent_respond,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
