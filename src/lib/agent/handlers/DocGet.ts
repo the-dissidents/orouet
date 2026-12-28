@@ -16,6 +16,18 @@ function addRootAttrs(xml: string, attrs: Record<string, string>): string {
 }
 
 export const docGetHandler: AgentHandler<Extract<AgentRequest, { method: 'docGet' }>['params']> = {
+    doc: `## \`doc get\`
+
+Reads the document root or a container's direct content, paged by offset/limit.
+
+Options:
+- \`--commit COMMIT\` read document state at that commit (does not move current commit)
+- \`--id CONTAINER\` read the direct children of a container (omit for document root)
+- \`--limit N\` required positive integer
+- \`--offset N\` default 0
+
+Output root is \`<document ...>\` for the root, or \`<container ...>\` for a container, with
+\`total\`, \`offset\`, and \`limit\` attributes describing that container's direct children.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         let doc: Doc = context.content;

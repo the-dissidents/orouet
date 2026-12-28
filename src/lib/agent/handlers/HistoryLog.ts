@@ -7,6 +7,18 @@ import { requireContext, serializeCommit, validateLimit } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const historyLogHandler: AgentHandler<Extract<AgentRequest, { method: 'historyLog' }>['params']> = {
+    doc: `## \`history log\`
+
+\`orouet-cli history log --limit 20\`
+
+\`\`\`xml
+<history commit="42" current="42" has-older="false" raw="false">
+  <commit id="42" type="delta" parent="41" timestamp="1767225600000" label="agent:chapter-2"/>
+</history>
+\`\`\`
+
+Use \`--raw\` to include all editor commits instead of graph-visible summaries.
+Use \`--before COMMIT\` to page older commits.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         const limit = Math.min(validateLimit(params.limit), 200);

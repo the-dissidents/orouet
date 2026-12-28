@@ -6,6 +6,10 @@ import { requireContext, serializeCommit } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const historyShowHandler: AgentHandler<Extract<AgentRequest, { method: 'historyShow' }>['params']> = {
+    doc: `## \`history show\`
+
+\`orouet-cli history show COMMIT [--doc]\` shows commit metadata and optionally the document at that commit.
+\`orouet-cli doc get --commit 40\` reads a historical document without moving current commit.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         let commitRecord: Commit;

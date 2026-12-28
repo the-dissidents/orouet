@@ -6,6 +6,11 @@ import { requireContext } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const historyDiffHandler: AgentHandler<Extract<AgentRequest, { method: 'historyDiff' }>['params']> = {
+    doc: `## \`history diff\`
+
+\`orouet-cli history diff [FROM [TO]]\` compares two commits (defaults to current and its parent)
+and prints a \`<diff from="40" to="42">\` with added, removed, and modified clusters
+(old and new XML fragments).`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         const current = String(context.currentCommitId);

@@ -6,6 +6,11 @@ import { requireContext } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const historyGotoHandler: AgentHandler<Extract<AgentRequest, { method: 'historyGoto' }>['params']> = {
+    doc: `## \`history goto\`
+
+\`orouet-cli history goto --base 42 40\` moves the current commit pointer to 40.
+The live editor updates and no new commit is created. The next edit creates a commit whose
+parent is 40. Requires \`--base\` and rejects with \`stale_base\` if the document changed.`,
     serialize: true,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);

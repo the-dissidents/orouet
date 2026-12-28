@@ -23,6 +23,20 @@ type Snippet = {
 };
 
 export const findHandler: AgentHandler<Extract<AgentRequest, { method: 'find' }>['params']> = {
+    doc: `## \`find\`
+
+\`orouet-cli find "phrase" --limit 20 [--context 40] [--side source|target|both] [--ignore-case] [--regex]\`
+
+\`--context N\` controls how many characters of surrounding text are shown before/after
+matches (default 40). Multiple matches in the same cluster/side/block whose context windows
+overlap are merged into one snippet with multiple \`<hit>\` elements.
+
+Output:
+\`\`\`xml
+<matches commit="1234" query="phrase" side="both" total="2" returned="2">
+  <match cluster="8f3a1c2d" side="target" block="0">Der <hit>phrase</hit> ist hier.</match>
+</matches>
+\`\`\``,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         const pattern = params.pattern;

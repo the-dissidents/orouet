@@ -8,5 +8,7 @@ export type HandlerContext = {
 
 export type AgentHandler<Params = undefined> = {
     readonly serialize?: boolean;
+    /** Markdown documentation for this command, included in the generated skill. */
+    readonly doc: string;
     handle(ctx: HandlerContext, params: Params): Promise<AgentResponse> | AgentResponse;
 };

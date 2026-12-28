@@ -276,14 +276,15 @@ describe("AgentService", () => {
         const skill = await withCtx.handle({ method: 'skill' });
         expect(skill.ok).toBe(true);
         const paths = skill.files?.map((f) => f.path) ?? [];
-        expect(paths).toEqual([
-            'SKILL.md',
-            'references/Commands.md',
-            'references/DocumentFormat.md',
-            'references/EditOperations.md',
-            'references/History.md',
-            'references/Errors.md',
-        ]);
-        expect(skill.files?.[0].content).toContain('orouet-cli edit --base');
+        expect(paths).toEqual(['SKILL.md']);
+        const content = skill.files?.[0].content ?? '';
+        expect(content).toContain('orouet-cli edit --base');
+        expect(content).toContain('## `doc get`');
+        expect(content).toContain('## `find`');
+        expect(content).toContain('### Literal text replacement');
+        expect(content).toContain('# History');
+        expect(content).toContain('# Document XML format');
+        expect(content).toContain('# Error codes');
+        expect(content).not.toContain('references/');
     });
 });

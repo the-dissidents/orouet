@@ -5,6 +5,14 @@ import { renderClustersXml, requireContext, resolvePointer } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const docClustersHandler: AgentHandler<Extract<AgentRequest, { method: 'docClusters' }>['params']> = {
+    doc: `## \`doc clusters\`
+
+Reads one or more clusters directly; offset/limit do not apply here.
+- \`--id ID\` repeatable cluster ID/prefix selectors (required)
+- \`--commit COMMIT\` optional historical document
+
+Output root is \`<clusters commit="..." total="N">\` containing \`<cluster>\` elements in
+document order.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         let doc: Doc = context.content;

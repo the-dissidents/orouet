@@ -7,6 +7,12 @@ import { optionsForLocale, parseLocaleCode } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const importHandler: AgentHandler<Extract<AgentRequest, { method: 'import' }>['params']> = {
+    doc: `## \`import\`
+
+\`orouet-cli import --from document.xml [--path FILE] [--source-locale LOCALE] [--target-locale LOCALE]\`
+
+Creates a new document from a \`<doc>\` XML file. Optional language codes use simple forms
+like \`de\`, \`zh-CN\`.`,
     serialize: true,
     async handle(ctx, params): Promise<AgentResponse> {
         let content: Doc;

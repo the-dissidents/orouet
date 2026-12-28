@@ -5,6 +5,14 @@ import { parseNonNegative, renderClustersXml, requireContext, validateLimit } fr
 import type { AgentHandler } from "./Types.ts";
 
 export const docEmptyTargetHandler: AgentHandler<Extract<AgentRequest, { method: 'docEmptyTarget' }>['params']> = {
+    doc: `## \`doc empty-target\`
+
+Pages through clusters whose target side has no text (untranslated work queue).
+- \`--limit N\` required positive integer
+- \`--offset N\` default 0
+- \`--commit COMMIT\` optional historical document
+
+Output root is \`<clusters commit="..." total="TOTAL" offset="N" limit="N">\`.`,
     async handle(ctx, params): Promise<AgentResponse> {
         const context = requireContext(ctx);
         let doc: Doc = context.content;

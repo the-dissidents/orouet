@@ -3,6 +3,10 @@ import { localeString, requireContext } from "./Common.ts";
 import type { AgentHandler } from "./Types.ts";
 
 export const statusHandler: AgentHandler<undefined> = {
+    doc: `## \`status\`
+
+Prints key: value lines for the open document: \`document\`, \`current-commit\`,
+\`source-locale\`, \`target-locale\`, \`commit-count\`, \`clusters\`.`,
     handle(ctx) {
         const context = requireContext(ctx);
         const clusters = [...documentNodes(context.content)].filter((p) => isCluster(p.node)).length;
